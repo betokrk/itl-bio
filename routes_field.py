@@ -206,8 +206,8 @@ def agenda():
     """
     p = g.principal
     company = request.args.get("company_id") or p.primary_company()
-    start = request.args.get("start") or date.today().isoformat()
-    end = request.args.get("end") or (date.today() + timedelta(days=14)).isoformat()
+    start = request.args.get("start") or (date.today() - timedelta(days=7)).isoformat()
+    end = request.args.get("end") or (date.today() + timedelta(days=21)).isoformat()
     conn = get_conn()
     try:
         base = ("SELECT v.id, v.scheduled_at, v.kind, v.goal, v.status, v.result, pt.legal_name, "

@@ -239,7 +239,8 @@ def seed_demo_data(force: bool = False) -> dict:
         for owner, off in ((diretor, 0), (coord, 2)):
             for i, c in enumerate(clients[2:6]):
                 vid = new_id()
-                sched = (date.today() + timedelta(days=i * 3 + 1 - off)).isoformat() + "T09:30:00+00:00"
+                # metade no passado (histórico) e metade à frente (agenda viva)
+                sched = (date.today() + timedelta(days=(i * 4) - 6 + off)).isoformat() + "T09:30:00+00:00"
                 conn.execute(
                     "INSERT INTO visits(id,company_id,party_role_id,site_id,owner_user_id,kind,goal,"
                     "scheduled_at,started_at,ended_at,participants,findings_json,result,next_action,"

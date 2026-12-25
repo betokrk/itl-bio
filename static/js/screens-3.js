@@ -442,7 +442,7 @@ registerScreen('visits', async () => {
     <b>${overdue.length} follow-up(s) vencido(s).</b> ${overdue.slice(0, 3).map(f =>
       esc(f.action)).join(' · ')}</div></div>` : ''}
   <div class="g2 eq mb16">
-    <div class="card"><div class="card-h"><h3>${(ag.items || []).length ? 'Próximos 14 dias' : 'Últimas visitas realizadas'}</h3></div>
+    <div class="card"><div class="card-h"><h3>${(ag.items || []).length ? 'Agenda · 7 dias atrás a 21 à frente' : 'Últimas visitas realizadas'}</h3></div>
       <div>${((ag.items || []).length ? ag.items : (ag.recentes || []).map(a => ({...a, _passada: true})))
         .map(a => `<div class="lrow">
         <div class="main"><b>${esc(a.legal_name)}</b>
