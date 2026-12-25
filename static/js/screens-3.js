@@ -442,11 +442,14 @@ registerScreen('visits', async () => {
     <b>${overdue.length} follow-up(s) vencido(s).</b> ${overdue.slice(0, 3).map(f =>
       esc(f.action)).join(' · ')}</div></div>` : ''}
   <div class="g2 eq mb16">
-    <div class="card"><div class="card-h"><h3>Próximos 14 dias</h3></div>
-      <div>${(ag.items || []).length ? ag.items.map(a => `<div class="lrow">
-        <div class="main"><b>${esc(a.legal_name)}</b><small>${dateBR(a.scheduled_at)} · ${esc(a.goal || '')}</small></div>
-        <span class="chip neutral">${esc(a.kind)}</span></div>`).join('') :
-        '<div class="empty"><b>Agenda livre</b>Nenhuma visita marcada.</div>'}</div></div>
+    <div class="card"><div class="card-h"><h3>${(ag.items || []).length ? 'Próximos 14 dias' : 'Últimas visitas realizadas'}</h3></div>
+      <div>${((ag.items || []).length ? ag.items : (ag.recentes || []).map(a => ({...a, _passada: true})))
+        .map(a => `<div class="lrow">
+        <div class="main"><b>${esc(a.legal_name)}</b>
+          <small>${dateBR(a.scheduled_at)} · ${esc(a.goal || '')}${a.owner_name ? ' · ' + esc(a.owner_name) : ''}
+          ${a._passada && a.result ? ' · ' + esc(a.result) : ''}</small></div>
+        <span class="chip ${a._passada ? 'neutral' : 'info'}">${esc(a.kind)}</span></div>`).join('') ||
+        '<div class="empty"><b>Agenda livre</b>Nenhuma visita no período nem no histórico recente.</div>'}</div></div>
     <div class="card"><div class="card-h"><h3>Follow-ups abertos</h3></div>
       <div>${(r.followups || []).length ? r.followups.slice(0, 6).map(f => `<div class="lrow">
         <div class="main"><b>${esc(f.action)}</b><small>${esc(f.legal_name || '')} · vence ${dateBR(f.due_at)}</small></div>

@@ -199,18 +199,36 @@ def update_opportunity(oid):
 @bp.get("/agenda")
 @auth_required("visit.read.own", "visit.read.team", "visit.read.all")
 def agenda():
+    """
+    Agenda = visitas do escopo do usuário (não só as dele) dentro da janela.
+    Sem nada marcado, devolve também as últimas realizadas, para a tela não
+    aparecer vazia num perfil de gestão.
+    """
     p = g.principal
     company = request.args.get("company_id") or p.primary_company()
     start = request.args.get("start") or date.today().isoformat()
     end = request.args.get("end") or (date.today() + timedelta(days=14)).isoformat()
     conn = get_conn()
     try:
+        base = ("SELECT v.id, v.scheduled_at, v.kind, v.goal, v.status, v.result, pt.legal_name, "
+                "pt.trade_name, pr.state, u.name owner_name FROM visits v "
+                "JOIN party_roles pr ON pr.id=v.party_role_id JOIN parties pt ON pt.id=pr.party_id "
+                "JOIN users u ON u.id=v.owner_user_id WHERE v.company_id=?")
+        params = [company]
+        allowed = p.allowed_user_ids()
+        if allowed is not None:
+            base += f" AND v.owner_user_id IN ({','.join('?' * len(allowed))})"
+            params += allowed
         rows = [dict(r) for r in conn.execute(
-            "SELECT v.id, v.scheduled_at, v.kind, v.goal, v.status, pt.legal_name, pt.trade_name, "
-            "pr.state FROM visits v JOIN party_roles pr ON pr.id=v.party_role_id "
-            "JOIN parties pt ON pt.id=pr.party_id WHERE v.company_id=? AND v.owner_user_id=? "
-            "AND date(coalesce(v.scheduled_at,v.created_at)) BETWEEN date(?) AND date(?) "
-            "ORDER BY v.scheduled_at", (company, p.user_id, start, end))]
+            base + " AND date(coalesce(v.scheduled_at,v.created_at)) BETWEEN date(?) AND date(?) "
+                   "ORDER BY v.scheduled_at", params + [start, end])]
+        extra = []
+        if not rows:
+            extra = [dict(r) for r in conn.execute(
+                base + " AND date(coalesce(v.scheduled_at,v.created_at)) < date(?) "
+                       "ORDER BY coalesce(v.scheduled_at,v.created_at) DESC LIMIT 8",
+                params + [start])]
     finally:
         conn.close()
-    return jsonify({"items": rows, "start": start, "end": end})
+    return jsonify({"items": rows, "recentes": extra, "start": start, "end": end,
+                    "vazio": not rows and not extra})
