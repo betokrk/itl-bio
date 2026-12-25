@@ -616,6 +616,14 @@ def timeline(order_id):
     return jsonify({"items": ev})
 
 
+
+def _br(v, dec=2):
+    """Formata número no padrão pt-BR para o PDF (reportlab não usa locale)."""
+    from decimal import Decimal as _D
+    q = _D(str(v)).quantize(_D("1." + "0" * dec)) if dec else _D(str(v)).quantize(_D("1"))
+    s_ = f"{q:,.{dec}f}"
+    return s_.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+
 # --------------------------------------------------------------------- PDF
 @bp.post("/proposals/render")
 @auth_required("proposal.render", "order.create")
@@ -671,9 +679,9 @@ def render_proposal():
     for it in sim["items"]:
         qty = (Decimal(it["quantity_kg"]) / 1000).quantize(Decimal("0.001"))
         c.drawString(18 * mm, y, f"{it['sku']} — {it['product']} / {it['packaging']}")
-        c.drawString(100 * mm, y, f"{qty} t")
-        c.drawString(133 * mm, y, f"{Decimal(it['price_per_ton']):,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
-        c.drawString(166 * mm, y, f"{Decimal(it['subtotal']):,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+        c.drawString(100 * mm, y, f"{_br(qty, 3)} t")
+        c.drawString(133 * mm, y, _br(it['price_per_ton'], 2))
+        c.drawString(166 * mm, y, _br(it['subtotal'], 2))
         y -= 5 * mm
     y -= 2 * mm
     c.line(18 * mm, y, W - 18 * mm, y)
@@ -684,16 +692,17 @@ def render_proposal():
             ("Encargos de prazo", sim["totals"]["interest"])]
     for label, val in rows:
         c.drawString(120 * mm, y, label)
-        c.drawRightString(W - 18 * mm, y, f"R$ {Decimal(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+        c.drawRightString(W - 18 * mm, y, "R$ " + _br(val, 2))
         y -= 4.5 * mm
     c.setFont("Helvetica-Bold", 11)
     c.drawString(120 * mm, y, "Total")
-    c.drawRightString(W - 18 * mm, y, f"R$ {Decimal(sim['totals']['grand_total']):,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+    c.drawRightString(W - 18 * mm, y, "R$ " + _br(sim['totals']['grand_total'], 2))
     y -= 9 * mm
     c.setFont("Helvetica", 8)
     c.setFillColorRGB(0.35, 0.4, 0.37)
     lines = [
-        f"Volume total: {sim['totals']['total_tons']} t • Preço efetivo: R$ {sim['totals']['per_ton_effective']}/t",
+        f"Volume total: {_br(sim['totals']['total_tons'], 3)} t   |   "
+        f"Preço efetivo: R$ {_br(sim['totals']['per_ton_effective'], 2)}/t",
         "Condições válidas por 7 dias. Sujeita a análise de cadastro, crédito e disponibilidade.",
         "Tributos destacados conforme regra fiscal vigente na emissão.",
         "Documento gerado em ambiente de demonstração; valores sintéticos.",
