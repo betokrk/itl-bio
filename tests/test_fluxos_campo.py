@@ -197,3 +197,27 @@ def test_origemador_ve_os_proprios_curtumes(client):
     o = client.get(f"/api/v1/services/opcoes?company_id={SV}", headers=h).get_json()
     assert len(o["generator_profiles"]) >= 6
     assert o["receiver_units"], "precisa de unidade receptora para o contrato"
+
+
+def test_diretoria_opera_originacao(client):
+    """Diretoria não é só plateia: precisa cadastrar curtume, contrato e coleta."""
+    h = tok(client, "roberto@itlbio.com.br")
+    s = client.get("/api/v1/session", headers=h).get_json()
+    p = set(s["permissions"])
+    for perm in ("generator.write", "contract.propose", "contract.approve",
+                 "collection.write", "destination_proposal.write"):
+        assert perm in p, f"diretoria sem {perm}"
+    # e consegue criar de fato
+    o = client.get(f"/api/v1/services/opcoes?company_id={SV}", headers=h).get_json()
+    novo = client.post("/api/v1/parties", headers=h, json={
+        "legal_name": "Curtume Diretoria QA", "document": "10.202.303/0001-40",
+        "kind": "PJ", "state": "RS", "city": "Novo Hamburgo", "role_type": "TANNERY",
+        "segment": "B2C", "fiscal_nature": "PJ", "company_id": SV})
+    assert novo.status_code == 201, novo.get_json()
+    det = client.get("/api/v1/parties/" + novo.get_json()["party_role_id"], headers=h).get_json()
+    perfil = client.post("/api/v1/generator-profiles", headers=h, json={
+        "party_role_id": novo.get_json()["party_role_id"],
+        "site_id": det["sites"][0]["id"] if det["sites"] else None,
+        "residue_type_id": o["residue_types"][0]["id"],
+        "potential_kg_month": 60000, "qualification_status": "APTO", "company_id": SV})
+    assert perfil.status_code == 201, perfil.get_json()

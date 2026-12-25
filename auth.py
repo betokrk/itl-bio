@@ -82,6 +82,8 @@ PERMS = {
         "contract.read.all", "contract.approve", "collection.read.all",
         "dashboard.director.service", "report.read.all", "target.write",
         "dashboard.integrated.if_granted", "sync.use",
+        "generator.write", "collection.write", "party.write.draft",
+        "destination_proposal.write", "opportunity.write",
     },
     "ADMIN_VENDAS": {
         "party.read.all", "party.write.all", "customer_approval.decide",
@@ -114,6 +116,9 @@ PERMS = {
         "report.read.all", "audit.read.scope", "target.read.all", "target.read.all",
         "dashboard.director", "visit.read.all", "opportunity.read.all", "sync.use",
         "commission.read.all", "price.read", "visit.write",
+        "generator.read.all", "generator.write", "contract.read.all", "contract.propose",
+        "contract.approve", "collection.read.all", "collection.write",
+        "destination_proposal.write", "dashboard.director.service",
     },
 }
 
