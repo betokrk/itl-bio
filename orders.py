@@ -218,6 +218,8 @@ def simulate(conn, principal, payload: dict) -> dict:
             c = resolve_commission(conn, company_id, role["owner_user_id"] or principal.user_id,
                                    {"sku_id": l["sku_id"], "presentation": l["presentation"],
                                     "kg": l["quantity_kg"], "discount_pct": l["discount_pct"],
+                                    # o PRAZO entra na faixa: à vista paga mais que 60 dias
+                                    "payment_days": payment_days,
                                     "channel": channel}, ref_date)
             base = Decimal(l["subtotal"])
             rate = c["rate_pct"] if c else Decimal(0)

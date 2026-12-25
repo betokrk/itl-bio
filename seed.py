@@ -267,12 +267,21 @@ def seed_all(force: bool = False) -> dict:
             "base,accrual_gate,published_at,published_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (cp, INDUSTRIAL, 1, "Comissão RC (demonstração)", "PUBLISHED",
              date.today().isoformat(), None, "PRODUCT_NET", "APPROVED", now, u_fiscal, now))
-        conn.execute("INSERT INTO commission_rules(id,commission_policy_id,user_id,max_discount_pct,"
-                     "rate_pct,priority,active) VALUES(?,?,?,?,?,?,1)",
-                     (new_id(), cp, u_rc, "3", "2.5", 50))
-        conn.execute("INSERT INTO commission_rules(id,commission_policy_id,user_id,max_discount_pct,"
-                     "rate_pct,priority,active) VALUES(?,?,?,?,?,?,1)",
-                     (new_id(), cp, u_rc, None, "2", 60))
+        # Faixas de comissão: o desconto e o prazo REDUZEM a taxa.
+        # À vista (0 dia) paga mais; prazo maior paga menos. Desconto maior paga menos.
+        faixas_rc = [
+            # (teto de desconto %, prazo máx dias, taxa %)
+            ("0", 0, "3.0"), ("0", 30, "2.5"), ("0", 60, "2.0"), ("0", None, "1.8"),
+            ("3", 0, "2.7"), ("3", 30, "2.3"), ("3", 60, "1.9"), ("3", None, "1.6"),
+            ("5", 0, "2.4"), ("5", 30, "2.0"), ("5", 60, "1.7"), ("5", None, "1.4"),
+            ("8", 0, "2.0"), ("8", 30, "1.7"), ("8", 60, "1.4"), ("8", None, "1.1"),
+            ("10", 0, "1.6"), ("10", 30, "1.3"), ("10", 60, "1.1"), ("10", None, "0.8"),
+        ]
+        for teto_d, dias, taxa in faixas_rc:
+            conn.execute(
+                "INSERT INTO commission_rules(id,commission_policy_id,user_id,max_discount_pct,"
+                "max_payment_days,rate_pct,priority,active) VALUES(?,?,?,?,?,?,?,1)",
+                (new_id(), cp, u_rc, teto_d, dias, taxa, 50))
 
         # --------------------------------------------- resíduos e curtumes
         rt_a = new_id()

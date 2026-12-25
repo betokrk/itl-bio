@@ -17,7 +17,8 @@ if BASE not in sys.path:
 
 MODS = ("app", "db", "auth", "engines", "orders", "seed", "seed_demo", "guard", "boot",
         "routes_auth", "routes_customers", "routes_catalog", "routes_orders",
-        "routes_field", "routes_services", "routes_dashboard", "routes_admin", "routes_sync")
+        "routes_field", "routes_services", "routes_dashboard", "routes_admin", "routes_sync",
+        "routes_comissoes")
 
 
 def _reset(db_path: str):

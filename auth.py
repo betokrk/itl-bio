@@ -92,6 +92,12 @@ PERMS = {
         "order.approve.review", "credit.read", "credit.decide",
         "catalog.read", "dashboard.admin", "report.read.all", "sync.use",
         "price.read", "audit.read.scope",
+        # Originação: a administração de vendas opera e aprova, não só olha
+        "generator.read.all", "generator.write", "contract.read.all", "contract.propose",
+        "contract.approve", "collection.read.all", "collection.write", "receipt.read",
+        "destination_proposal.write", "dashboard.director.service",
+        # comissão: parametriza por produto e faixa de desconto, e apura
+        "commission.read.all", "commission.write", "commission.confirm",
     },
     "CONTROLADORIA": {
         "party.read.all", "order.read.all", "fiscal.read", "fiscal.write",
@@ -119,6 +125,7 @@ PERMS = {
         "generator.read.all", "generator.write", "contract.read.all", "contract.propose",
         "contract.approve", "collection.read.all", "collection.write",
         "destination_proposal.write", "dashboard.director.service",
+        "commission.read.all", "commission.write",
     },
 }
 

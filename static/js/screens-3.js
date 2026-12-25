@@ -452,8 +452,9 @@ async function modalCollection() {
     title: 'Programar coleta',
     body: ativos.length ? `<div class="fields">
       <div class="field full"><label>Contrato ativo <span class="req">*</span></label>
-        <select id="cl-ct">${ativos.map(c => `<option value="${esc(c.id)}">${esc(c.number)} · ${esc(c.legal_name)}
-          (${esc(c.tipo || '')})</option>`).join('')}</select></div>
+        <select id="cl-ct">${ativos.map(c => `<option value="${esc(c.id)}">${esc(c.number)} · ${esc(c.legal_name)}${
+          c.tipo ? ' · tipo ' + esc(c.tipo) : ''} · ${num(Number(c.monthly_kg || 0) / 1000, 0)} t/mês</option>`)
+          .join('')}</select></div>
       <div class="field"><label>Data prevista</label>
         <input id="cl-date" type="date" value="${hojeLocal()}"></div>
       <div class="field"><label>Quantidade prevista (t)</label>
@@ -1141,26 +1142,6 @@ registerScreen('__after_integrated', (view) => {
 });
 
 /* ============================================================= COMISSÕES */
-registerScreen('commission', async () => {
-  const r = await api('/commission/statement');
-  const st = { ESTIMATED: ['neutral', 'Previsão'], ELIGIBLE: ['info', 'Elegível'],
-               ACCRUED: ['ok', 'Apurada'], PAID: ['ok', 'Paga'], REVERSED: ['bad', 'Estornada'] };
-  return `<div class="ph"><div><h1>Comissões</h1>
-      <p>Previsão, elegível, apurada e paga são estados separados</p></div></div>
-  <div class="kpis">${Object.keys(r.by_state).map(k => `<div class="kpi">
-    <div class="lbl">${st[k] ? st[k][1] : k}</div><div class="val sm">${money(r.by_state[k])}</div></div>`).join('') ||
-    '<div class="kpi"><div class="lbl">Sem lançamentos</div><div class="val sm">—</div></div>'}</div>
-  <div class="card"><div class="tw"><table class="t"><thead><tr><th>Pedido</th><th>RC</th>
-    <th class="r">Base</th><th class="r">%</th><th class="r">Valor</th><th>Estado</th><th>Criado</th></tr></thead>
-    <tbody>${r.items.map(c => `<tr>
-      <td><b>${esc(c.number)}</b></td><td class="small">${esc(c.rc)}</td>
-      <td class="r">${money(c.base_amount)}</td><td class="r">${num(c.rate_pct, 2)}%</td>
-      <td class="r strong">${money(c.amount)}</td>
-      <td><span class="chip ${(st[c.state] || ['neutral'])[0]}">${(st[c.state] || ['', c.state])[1]}</span></td>
-      <td class="small muted">${dateBR(c.created_at)}</td></tr>`).join('')}</tbody></table></div></div>
-  <div class="alert neutral mt16"><span class="ai">i</span><div>${esc(r.note)}</div></div>`;
-});
-
 /* ============================================================== ADMIN */
 registerScreen('admin', async () => {
   const tab = S.params.tab || 'pendencias';

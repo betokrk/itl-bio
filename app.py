@@ -115,9 +115,10 @@ def create_app() -> Flask:
     from routes_dashboard import bp as dashboard_bp
     from routes_admin import bp as admin_bp
     from routes_sync import bp as sync_bp
+    from routes_comissoes import bp as comissoes_bp
 
     for bp in (auth_bp, customers_bp, catalog_bp, orders_bp, field_bp, services_bp,
-               dashboard_bp, admin_bp, sync_bp):
+               dashboard_bp, admin_bp, sync_bp, comissoes_bp):
         app.register_blueprint(bp)
 
     # expõe helpers ao blueprints

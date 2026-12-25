@@ -404,12 +404,13 @@ def test_e21_comissao_por_faixa_e_imutavel_depois_de_aprovado(app_client, tokens
     hi = c.post("/api/v1/quotes/simulate", headers=h,
                 json=_payload(refs, items=[{"sku": "GRA-S25", "packs": 80,
                                             "price_per_ton": 1800}])).get_json()
-    # desconto 2,78% (<=3%) -> 2,5%; desconto 4,17% (>3%) -> 2,0%
+    # _payload usa payment_days=30. A faixa é (desconto, prazo):
+    # 0% de desconto em 30 dias -> 2,5%; 4,17% de desconto (>3%) em 30 dias -> 2,0%
     lo = c.post("/api/v1/quotes/simulate", headers=h,
                 json=_payload(refs, items=[{"sku": "GRA-S25", "packs": 80,
                                             "price_per_ton": 1725}])).get_json()
     assert Decimal(hi["commission"]["lines"][0]["rate_pct"]) == Decimal("2.5")
-    assert Decimal(lo["commission"]["lines"][0]["rate_pct"]) == Decimal("2")
+    assert Decimal(lo["commission"]["lines"][0]["rate_pct"]) == Decimal("2.0")
     assert Decimal(lo["commission"]["total"]) < Decimal(hi["commission"]["total"])
     # pedido aprovado congela a comissão: mudar a política depois não retroage
     p = _payload(refs, items=[{"sku": "GRA-S25", "packs": 80}])
@@ -417,15 +418,19 @@ def test_e21_comissao_por_faixa_e_imutavel_depois_de_aprovado(app_client, tokens
     before = c.get(f"/api/v1/orders/{o['order_id']}", headers=h).get_json()
     total_antes = before["current_revision"]["commission_total"]
     from db import tx
+    # muda UMA faixa (a que o pedido usa: 0% de desconto, 30 dias) — não todas,
+    # senão a restauração não devolve a matriz
     with tx() as conn:
         conn.execute("UPDATE commission_rules SET rate_pct='9' WHERE user_id=(SELECT id FROM users "
-                     "WHERE email='rc@itlbio.com.br')")
+                     "WHERE email='rc@itlbio.com.br') AND max_discount_pct='0' "
+                     "AND max_payment_days=30")
     after = c.get(f"/api/v1/orders/{o['order_id']}", headers=h).get_json()
     assert after["current_revision"]["commission_total"] == total_antes, "pedido preserva a versão"
     new_sim = c.post("/api/v1/quotes/simulate", headers=h, json=p).get_json()
     assert Decimal(new_sim["commission"]["lines"][0]["rate_pct"]) == Decimal("9")
     with tx() as conn:
-        conn.execute("UPDATE commission_rules SET rate_pct='2.5' WHERE rate_pct='9'")
+        conn.execute("UPDATE commission_rules SET rate_pct='2.5' WHERE rate_pct='9' "
+                     "AND max_discount_pct='0' AND max_payment_days=30")
 
 
 # --------------------------------------------------------------------- E22

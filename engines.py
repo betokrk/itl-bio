@@ -404,6 +404,22 @@ def payment_quote(policy: dict, product_base: Decimal, requested_days: int,
 
 
 # ========================================================== 6. comissão
+def _max_dias_pagamento(v) -> int | None:
+    """Prazo em dias; 'À VISTA', '0', '30' e [30,60] viram o MAIOR prazo."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, (list, tuple)):
+        vals = [_max_dias_pagamento(x) for x in v]
+        vals = [x for x in vals if x is not None]
+        return max(vals) if vals else None
+    if isinstance(v, (int, float)):
+        return int(v)
+    s = str(v).strip().upper()
+    if "VISTA" in s or s in ("0", "A VISTA"):
+        return 0
+    import re as _re
+    nums = _re.findall(r"\d+", s)
+    return max(int(n) for n in nums) if nums else None
 def resolve_commission(conn, company_id: str, user_id: str, item_ctx: dict,
                        ref_date: date | None = None) -> dict | None:
     ref = ref_date or _today()
@@ -433,19 +449,38 @@ def resolve_commission(conn, company_id: str, user_id: str, item_ctx: dict,
             continue
         if r["max_discount_pct"] not in (None, "") and disc > Decimal(str(r["max_discount_pct"])):
             continue
+        # prazo: a faixa vale para pagamento ATÉ aquele número de dias (à vista = 0)
+        prazo = _max_dias_pagamento(item_ctx.get("payment_days"))
+        if "max_payment_days" in r.keys() and r["max_payment_days"] is not None:
+            if prazo is not None and prazo > int(r["max_payment_days"]):
+                continue
         cands.append(dict(r))
     if not cands:
         return {"policy_version": pol["version"], "policy_id": pol["id"], "rule_id": None,
                 "rate_pct": Decimal(0), "base": pol["base"], "note": "Sem regra de comissão aplicável."}
-    cands.sort(key=lambda r: r["priority"])
-    best_p = cands[0]["priority"]
-    tied = [c for c in cands if c["priority"] == best_p]
-    if len({c["id"] for c in tied}) > 1:
+    # Faixas são TETOS: vence a faixa mais ESTREITA que ainda cobre o item —
+    # o menor teto de desconto e, no empate, o menor prazo. Prioridade é o
+    # primeiro critério, para uma regra específica poder sobrepor a faixa geral.
+    def _teto_desc(r):
+        v = r["max_discount_pct"]
+        return float(v) if v not in (None, "") else 1e9
+
+    def _teto_prazo(r):
+        v = r["max_payment_days"] if "max_payment_days" in r.keys() else None
+        return int(v) if v is not None else 10 ** 6
+
+    cands.sort(key=lambda r: (r["priority"], _teto_desc(r), _teto_prazo(r)))
+    melhor = cands[0]
+    empatadas = [c for c in cands
+                 if c["priority"] == melhor["priority"]
+                 and _teto_desc(c) == _teto_desc(melhor)
+                 and _teto_prazo(c) == _teto_prazo(melhor)]
+    if len({c["id"] for c in empatadas}) > 1:
         raise RuleError("COMISSAO_AMBIGUA",
-                        "Mais de uma regra de comissão com a mesma prioridade para este item. "
-                        "A administração precisa corrigir.",
-                        {"regras": [c["id"] for c in tied]})
-    best = tied[0]
+                        "Duas faixas de comissão cobrem exatamente o mesmo item "
+                        "(mesmo produto, teto de desconto e prazo). A administração precisa corrigir.",
+                        {"regras": [c["id"] for c in empatadas]})
+    best = melhor
     return {"policy_version": pol["version"], "policy_id": pol["id"], "rule_id": best["id"],
             "rate_pct": Decimal(str(best["rate_pct"])), "base": pol["base"], "note": ""}
 

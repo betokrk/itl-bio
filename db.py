@@ -527,6 +527,7 @@ CREATE TABLE IF NOT EXISTS commission_rules (
   channel TEXT,
   min_kg TEXT, max_kg TEXT,
   max_discount_pct TEXT,
+  max_payment_days INTEGER,
   rate_pct TEXT NOT NULL,
   priority INTEGER NOT NULL DEFAULT 100,
   active INTEGER NOT NULL DEFAULT 1
@@ -974,10 +975,28 @@ CREATE TABLE IF NOT EXISTS parametros (
 """
 
 
+# Colunas acrescentadas depois da primeira versão. `CREATE TABLE IF NOT EXISTS`
+# não altera tabela existente, então base em produção precisa disto no boot.
+COLUNAS_NOVAS = [
+    ("commission_rules", "max_payment_days", "INTEGER"),
+]
+
+
+def _migrar_colunas(conn) -> None:
+    for tabela, coluna, tipo in COLUNAS_NOVAS:
+        if not conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                            (tabela,)).fetchone():
+            continue
+        existentes = [r[1] for r in conn.execute(f"PRAGMA table_info({tabela})").fetchall()]
+        if coluna not in existentes:
+            conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+
+
 def init_db(seed: bool = False) -> None:
     conn = get_conn()
     try:
         conn.executescript(SCHEMA)
+        _migrar_colunas(conn)
         cur = conn.execute("SELECT value FROM schema_meta WHERE key='version'")
         row = cur.fetchone()
         if not row:

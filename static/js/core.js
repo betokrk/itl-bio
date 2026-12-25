@@ -454,7 +454,7 @@ const NAV = [
     { id: 'orders', label: 'Pedidos', ico: '▤', perms: ['order.read.own', 'order.read.team', 'order.read.all', 'order.read.operational'] },
     { id: 'clients', label: 'Clientes', ico: '☰', perms: ['party.read.own', 'party.read.team', 'party.read.all'] },
     { id: 'catalog', label: 'Catálogo e preços', ico: '◫', perms: ['catalog.read', 'price.read', 'price.write'] },
-    { id: 'commission', label: 'Comissões', ico: '％', perms: ['commission.read.own', 'commission.read.team', 'commission.read.all'] },
+    { id: 'commission', label: 'Comissões', ico: '％', perms: ['commission.read.own', 'commission.read.team', 'commission.read.all', 'commission.write'] },
   ]},
   { group: 'Bio Serviços', items: [
     { id: 'services', label: 'Originação', ico: '↻', perms: ['dashboard.originador', 'dashboard.director.service', 'contract.read.all'] },
