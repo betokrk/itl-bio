@@ -341,8 +341,8 @@ function renderLogin(msg) {
   root.innerHTML = `
     <div class="login-wrap">
       <div class="login-card">
-        <div class="brand-mark">ITL</div>
-        <h1>ITL Bio</h1>
+        <img class="login-logo" src="/static/logos/itl-bio.png"
+             alt="ITL Bio" width="240" height="66">
         <p class="sub">Gestão comercial integrada — Serviços e Industrial</p>
         ${msg ? `<div class="alert warn mb12"><span class="ai">!</span><div>${esc(msg)}</div></div>` : ''}
         <form id="lf" novalidate>
@@ -366,6 +366,10 @@ function renderLogin(msg) {
           <div id="login-err" class="hide mt12"></div>
           <button class="btn block mt16" id="l-submit" type="submit">Entrar</button>
         </form>
+        <div class="login-by">
+          <span>Desenvolvido por</span>
+          <img src="/static/logos/amaestria.png" alt="AMAESTRIA" width="120" height="71">
+        </div>
         <div class="demo-users">
           <b>Ambiente de demonstração — acesso rápido</b>
           <div id="demo-list"></div>
@@ -528,13 +532,18 @@ function renderShell() {
   root.innerHTML = `
   <div class="shell">
     <aside class="nav" id="nav">
-      <div class="brand"><div class="brand-mark">ITL</div>
-        <div><b>ITL Bio</b><span>Gestão comercial</span></div></div>
+      <div class="brand">
+        <img class="brand-logo" src="/static/logos/itl-bio.png" alt="ITL Bio" height="40">
+      </div>
       ${nav}
       <div class="nav-foot">
         <b>${esc(S.user ? S.user.name : '')}</b>
         ${esc(roleLabel())}
         <div class="mt8"><button class="btn xs sec" data-act="logout">Sair</button></div>
+        <div class="nav-by">
+          <img src="/static/logos/amaestria-branca.png" alt="" width="70" height="41">
+          <span>Desenvolvido por AMAESTRIA</span>
+        </div>
       </div>
     </aside>
     <div class="nav-scrim" id="scrim"></div>
