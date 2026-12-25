@@ -1,0 +1,169 @@
+"""
+ITL Bio — aplicação HTTP.
+
+Autenticação por token (Bearer) emitido no login; o token é o único insumo de
+identidade. Toda rota passa por `auth_required` e declara a permissão exigida.
+Erros de regra voltam 422, conflito 409, autorização 403 — sempre com código
+máquina-legível para a interface reagir.
+"""
+from __future__ import annotations
+
+import json
+import os
+import traceback
+from datetime import datetime, timedelta
+
+from flask import Flask, g, jsonify, request, send_from_directory, session
+
+import auth as A
+from db import get_conn, init_db, utcnow
+from engines import RuleError
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+
+
+def create_app() -> Flask:
+    app = Flask(__name__, static_folder=os.path.join(BASE, "static"),
+                static_url_path="/static", template_folder=os.path.join(BASE, "templates"))
+    app.config["SECRET_KEY"] = os.environ.get("ITL_SECRET", os.urandom(32).hex())
+    app.config["MAX_CONTENT_LENGTH"] = 24 * 1024 * 1024
+    init_db()
+
+    # ---------------------------------------------------------- identidade
+    def _token() -> str:
+        h = request.headers.get("Authorization", "")
+        if h.startswith("Bearer "):
+            return h[7:].strip()
+        return request.cookies.get("itl_token", "")
+
+    @app.before_request
+    def _attach_principal():
+        g.principal = None
+        g.token = _token()
+        if not g.token:
+            return
+        sess = A.session_from_token(g.token, allow_expired_offline=False)
+        if not sess:
+            return
+        g.principal = A.Principal(sess["user_id"], sess["email"], sess["name"])
+        g.session = sess
+
+    def auth_required(*perms: str):
+        from functools import wraps
+
+        def deco(fn):
+            @wraps(fn)
+            def inner(*a, **kw):
+                if not g.principal:
+                    return jsonify({"error": {"code": "NAO_AUTENTICADO",
+                                              "message": "Sessão expirada ou inexistente."}}), 401
+                if g.session.get("must_change_password") and request.path not in ("/api/v1/senha",
+                                                                                  "/api/v1/session"):
+                    return jsonify({"error": {"code": "TROCA_SENHA_OBRIGATORIA",
+                                              "message": "Troque a senha para continuar."}}), 403
+                if perms:
+                    try:
+                        g.principal.require(*perms)
+                    except A.AuthError as e:
+                        return jsonify({"error": {"code": e.code, "message": e.message}}), e.status
+                return fn(*a, **kw)
+            return inner
+        return deco
+
+    def body() -> dict:
+        if not request.data:
+            return {}
+        try:
+            return json.loads(request.data.decode("utf-8"))
+        except Exception:
+            return {}
+
+    # ------------------------------------------------------------- erros
+    @app.errorhandler(RuleError)
+    def _rule_error(e: RuleError):
+        return jsonify({"error": {"code": e.code, "message": e.message, "details": e.details}}), e.status
+
+    from engines import Conflict
+
+    @app.errorhandler(Conflict)
+    def _conflict(e: Conflict):
+        return jsonify({"error": {"code": getattr(e, "code", "CONFLITO"),
+                                  "message": str(e)}}), 409
+
+    @app.errorhandler(A.AuthError)
+    def _auth_error(e: A.AuthError):
+        return jsonify({"error": {"code": e.code, "message": e.message}}), e.status
+
+    @app.errorhandler(404)
+    def _nf(e):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": {"code": "NAO_ENCONTRADO", "message": "Rota inexistente."}}), 404
+        return send_from_directory(app.template_folder, "index.html")
+
+    @app.errorhandler(500)
+    def _ise(e):
+        return jsonify({"error": {"code": "ERRO_INTERNO",
+                                  "message": "Erro interno registrado. Tente novamente."}}), 500
+
+    # ------------------------------------------------------------ registro
+    from routes_auth import bp as auth_bp
+    from routes_customers import bp as customers_bp
+    from routes_catalog import bp as catalog_bp
+    from routes_orders import bp as orders_bp
+    from routes_field import bp as field_bp
+    from routes_services import bp as services_bp
+    from routes_dashboard import bp as dashboard_bp
+    from routes_admin import bp as admin_bp
+    from routes_sync import bp as sync_bp
+
+    for bp in (auth_bp, customers_bp, catalog_bp, orders_bp, field_bp, services_bp,
+               dashboard_bp, admin_bp, sync_bp):
+        app.register_blueprint(bp)
+
+    # expõe helpers ao blueprints
+    app.auth_required = auth_required
+    app.body = body
+
+    @app.get("/health")
+    def health():
+        try:
+            conn = get_conn()
+            conn.execute("SELECT 1").fetchone()
+            conn.close()
+            return jsonify({"ok": True, "at": utcnow(), "ambiente": os.environ.get("ITL_AMBIENTE", "DEMO")})
+        except Exception as e:
+            return jsonify({"ok": False, "error": str(e)}), 503
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        return jsonify({
+            "name": "ITL Bio — Gestão Comercial", "short_name": "ITL Bio",
+            "start_url": "/", "display": "standalone", "background_color": "#f3f6f1",
+            "theme_color": "#145c43", "lang": "pt-BR",
+            "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                      {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png"}],
+        })
+
+    @app.get("/sw.js")
+    def sw():
+        resp = send_from_directory(app.static_folder, "sw.js")
+        resp.headers["Cache-Control"] = "no-cache"
+        resp.headers["Service-Worker-Allowed"] = "/"
+        return resp
+
+    @app.get("/")
+    @app.get("/app")
+    @app.get("/app/<path:any>")
+    def index(any=None):
+        return send_from_directory(app.template_folder, "index.html")
+
+    return app
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8080))
+    app = create_app()
+    if os.environ.get("ITL_SEED") == "1":
+        import seed
+        print(seed.seed_all(force=os.environ.get("ITL_SEED_FORCE") == "1"))
+    app.run(host="0.0.0.0", port=port, debug=os.environ.get("ITL_DEBUG") == "1")
