@@ -133,3 +133,29 @@ def test_adm_vendas_opera_originacao_e_comissoes(client):
         d = client.get(f"/api/v1/services/dashboard?company_id={SV}", headers=h)
         assert d.status_code == 200, (email, d.get_json())
         assert d.get_json()["kpis"]["receita_t"] is not None
+
+
+def test_tela_edita_o_rascunho_e_nao_a_publicada(client):
+    """
+    Depois de criar uma versão nova, a tela tem de abrir o RASCUNHO.
+    Antes ela voltava para a publicada e o botão de cadastrar faixa sumia —
+    o usuário criava versão e não conseguia cadastrar nada.
+    """
+    h = tok(client, "roberto@itlbio.com.br")
+    # cria um rascunho próprio: o teste anterior pode ter publicado o dele
+    nova = client.post("/api/v1/commission/policies", headers=h, json={"company_id": IN})
+    assert nova.status_code == 201, nova.get_json()
+    lista = client.get(f"/api/v1/commission/policies?company_id={IN}", headers=h).get_json()
+    rasc = [v for v in lista["items"] if v["id"] == nova.get_json()["id"]][0]
+    assert rasc["status"] == "DRAFT"
+    # a versão em edição é o rascunho, e é editável
+    r = client.post(f"/api/v1/commission/policies/{rasc['id']}/rules", headers=h, json={
+        "max_discount_pct": 0, "max_payment_days": 120, "rate_pct": 1.5, "company_id": IN})
+    assert r.status_code == 201, r.get_json()
+    # e a publicada continua intocada
+    vig = [v for v in lista["items"] if v["status"] == "PUBLISHED"]
+    if vig:
+        regra_vig = vig[0]["rules"][0]["id"]
+        ed = client.patch(f"/api/v1/commission/rules/{regra_vig}", headers=h,
+                          json={"rate_pct": 7, "company_id": IN})
+        assert ed.status_code == 422

@@ -32,8 +32,20 @@ registerScreen('commission', async (p) => {
     api('/commission/policies/effective?company_id=' + empresaComissao()),
     api('/commission/policies?company_id=' + empresaComissao()),
   ]);
-  COM.policy = pol.policy; COM.rules = pol.rules || []; COM.skus = pol.skus || [];
+  COM.skus = pol.skus || [];
   COM.policies = list.items || [];
+  /* A tela edita o RASCUNHO mais recente, se existir; senão mostra a vigente.
+     Sem isso, "Nova versão" criava o rascunho e a tela voltava para a publicada,
+     deixando o usuário sem como cadastrar a faixa. */
+  const rascunhos = (list.items || []).filter(v => v.status === 'DRAFT');
+  const vigente = (list.items || []).filter(v => v.status === 'PUBLISHED')[0] || null;
+  const emEdicao = rascunhos[0] || vigente;
+  COM.policy = emEdicao ? {
+    id: emEdicao.id, version: emEdicao.version, status: emEdicao.status,
+    valid_from: emEdicao.valid_from, base: emEdicao.base,
+  } : pol.policy;
+  COM.rules = emEdicao ? (emEdicao.rules || []) : (pol.rules || []);
+  COM.vigente = vigente;
 
   const [extrato] = await Promise.all([
     api('/commission/statement').catch(() => ({ items: [], by_state: {} })),
@@ -52,8 +64,11 @@ registerScreen('commission', async (p) => {
 
   return '<div class="ph"><div><h1>Comissões</h1>'
     + '<p>Faixa por produto, desconto e prazo de pagamento · '
-    + (COM.policy ? 'versão ' + COM.policy.version + ' vigente desde ' + dateBR(COM.policy.valid_from)
-       : 'nenhuma tabela publicada') + '</p></div>'
+    + (COM.policy
+        ? (COM.policy.status === 'DRAFT'
+            ? 'versão ' + COM.policy.version + ' em rascunho — ainda não vale'
+            : 'versão ' + COM.policy.version + ' vigente desde ' + dateBR(COM.policy.valid_from))
+        : 'nenhuma tabela publicada') + '</p></div>'
     + '<div class="act">' + (PODER() ? '<button class="btn" id="com-nova">＋ Nova versão</button>' : '')
     + '</div></div>'
     + '<div class="tabs mb12">' + tabsHtml + '</div>'
