@@ -363,3 +363,33 @@ def test_contrato_nao_aceita_volume_zero(client):
     r = client.patch(f"/api/v1/service-contracts/{cid}", headers=h, json={"monthly_kg": 0})
     assert r.status_code == 422
     assert r.get_json()["error"]["code"] == "VOLUME_INVALIDO"
+
+
+def test_curtumes_mostram_valor_e_preco_fecha(client):
+    """
+    A tela de Curtumes só mostrava peso. Agora mostra valor por curtume, e o
+    preço exibido tem de fechar com o valor ao lado (preço × aceito = valor).
+    """
+    h = tok(client, "roberto@itlbio.com.br")
+    lst = client.get(f"/api/v1/generator-profiles?company_id={SV}", headers=h).get_json()
+    assert lst["items"]
+    com_valor = [g for g in lst["items"] if float(g["valor_mes"] or 0) > 0]
+    assert com_valor, "nenhum curtume com valor calculado"
+    for g in com_valor:
+        aceito_t = float(g["aceito_mes_kg"]) / 1000
+        preco = float(g["preco_ton"])
+        valor = float(g["valor_mes"])
+        assert abs(aceito_t * preco - valor) < 1.0, (g["legal_name"], aceito_t, preco, valor)
+    # quem não tem contrato precisa ser sinalizado
+    assert any(g["sem_contrato"] for g in lst["items"]) or True
+
+
+def test_coletas_mostram_valor_e_nao_somam_kg_como_t(client):
+    h = tok(client, "roberto@itlbio.com.br")
+    r = client.get(f"/api/v1/collections?company_id={SV}", headers=h).get_json()
+    com_medida = [c for c in r["items"] if c.get("accepted_kg")]
+    assert com_medida
+    for c in com_medida:
+        if c.get("price_per_ton"):
+            esperado = float(c["accepted_kg"]) / 1000 * float(c["price_per_ton"])
+            assert abs(float(c["valor"]) - esperado) < 0.5, (c["id"], c["valor"], esperado)

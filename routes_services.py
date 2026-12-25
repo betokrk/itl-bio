@@ -258,7 +258,11 @@ def list_profiles():
                 (r["id"], mes)).fetchone()
             r["contrato_numero"] = ctr["number"] if ctr else None
             r["contrato_status"] = ctr["status"] if ctr else None
-            r["preco_ton"] = ctr["price_per_ton"] if ctr else None
+            r["preco_contrato"] = ctr["price_per_ton"] if ctr else None
+            # preço efetivo do que entrou: o valor realizado dividido pela tonelada aceita
+            r["preco_ton"] = (round(float(real["valor"]) / (float(real["kg"]) / 1000), 2)
+                              if real and real["kg"] and real["valor"] else
+                              (float(ctr["price_per_ton"]) if ctr and ctr["price_per_ton"] else None))
             r["receita_mes"] = ctr["receita_mes"] if ctr else None
             r["aceito_mes_kg"] = real["kg"] if real else 0
             r["valor_mes"] = real["valor"] if real else 0

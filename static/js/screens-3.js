@@ -532,6 +532,10 @@ registerScreen('tanners', async () => {
     ${kpi2('Sem contrato ativo', count(r.items.filter(g => g.sem_contrato).length),
            'potencial que ainda não é receita',
            r.items.filter(g => g.sem_contrato).length ? 'warn' : '')}
+    ${kpi2('Potencial sem contrato',
+           num(soma(r.items.filter(g => g.sem_contrato), 'potential_kg_month') / 1000, 0) + ' t/mês',
+           'o que está na mesa e não foi fechado',
+           r.items.filter(g => g.sem_contrato).length ? 'warn' : '')}
   </div>
   <div class="card">${r.items.length ? `<div class="tw"><table class="t">
     <thead><tr><th>Curtume</th><th>UF</th><th>Tipo</th><th class="r">Potencial</th>
