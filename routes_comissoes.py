@@ -248,6 +248,27 @@ def delete_rule(rid):
     return jsonify({"ok": True})
 
 
+@bp.delete("/commission/policies/<pid>")
+@auth_required("commission.write")
+def delete_draft(pid):
+    """Descarta um RASCUNHO. Publicada nunca é apagada — é encerrada por uma nova."""
+    p = g.principal
+    company = _company(p, {})
+    with tx() as conn:
+        pol = conn.execute("SELECT * FROM commission_policies WHERE id=? AND company_id=?",
+                           (pid, company)).fetchone()
+        if not pol:
+            raise RuleError("TABELA_INEXISTENTE", "Tabela não encontrada.", status=404)
+        if pol["status"] != "DRAFT":
+            raise RuleError("NAO_E_RASCUNHO",
+                            "Só rascunho é descartado. Versão publicada é encerrada por uma nova.")
+        conn.execute("DELETE FROM commission_rules WHERE commission_policy_id=?", (pid,))
+        conn.execute("DELETE FROM commission_policies WHERE id=?", (pid,))
+        A.audit(conn, p, company, "commission_policy", pid, "DELETE",
+                before={"version": pol["version"], "status": pol["status"]})
+    return jsonify({"ok": True})
+
+
 @bp.post("/commission/policies/<pid>/publish")
 @auth_required("commission.write", "param.manage")
 def publish(pid):

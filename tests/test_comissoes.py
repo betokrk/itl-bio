@@ -159,3 +159,20 @@ def test_tela_edita_o_rascunho_e_nao_a_publicada(client):
         ed = client.patch(f"/api/v1/commission/rules/{regra_vig}", headers=h,
                           json={"rate_pct": 7, "company_id": IN})
         assert ed.status_code == 422
+
+
+def test_rascunho_pode_ser_descartado_e_publicada_nao(client):
+    h = tok(client, "roberto@itlbio.com.br")
+    nova = client.post("/api/v1/commission/policies", headers=h, json={"company_id": IN})
+    pid = nova.get_json()["id"]
+    r = client.delete(f"/api/v1/commission/policies/{pid}", headers=h,
+                      json={"company_id": IN})
+    assert r.status_code == 200, r.get_json()
+    lista = client.get(f"/api/v1/commission/policies?company_id={IN}", headers=h).get_json()
+    assert pid not in [v["id"] for v in lista["items"]]
+    vig = [v for v in lista["items"] if v["status"] == "PUBLISHED"]
+    if vig:
+        r2 = client.delete(f"/api/v1/commission/policies/{vig[0]['id']}", headers=h,
+                           json={"company_id": IN})
+        assert r2.status_code == 422
+        assert r2.get_json()["error"]["code"] == "NAO_E_RASCUNHO"
