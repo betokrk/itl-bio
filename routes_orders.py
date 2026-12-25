@@ -150,7 +150,11 @@ def list_orders():
     try:
         sql = ("SELECT so.id, so.number, so.status, so.created_at, so.updated_at, so.current_revision, "
                "pt.legal_name, pt.trade_name, u.name rc_name, "
-               "r.grand_total, r.total_kg, r.needs_director, r.approval_reasons_json "
+               "r.grand_total, r.total_kg, r.needs_director, r.approval_reasons_json, "
+               "(SELECT COUNT(*) FROM commission_accruals ca WHERE ca.order_id=so.id "
+               " AND ca.state='ACCRUED') comissoes_apuradas, "
+               "(SELECT COUNT(*) FROM commission_accruals ca WHERE ca.order_id=so.id "
+               " AND ca.state='PAID') comissoes_pagas "
                "FROM sales_orders so JOIN party_roles pr ON pr.id=so.party_role_id "
                "JOIN parties pt ON pt.id=pr.party_id JOIN users u ON u.id=so.rc_user_id "
                "LEFT JOIN order_revisions r ON r.order_id=so.id AND r.revision=so.current_revision "
@@ -568,6 +572,82 @@ def _admin_release(conn, order, rev, principal, reason):
                  (new_id(), order["rc_user_id"], order["company_id"], "PEDIDO_LIBERADO",
                   f"Pedido {order['number']} liberado",
                   "O pedido foi liberado pela administração.", "sales_order", order["id"], utcnow()))
+
+
+@bp.post("/orders/<order_id>/invoice")
+@auth_required("order.release", "order.approve.review", "commission.confirm")
+def invoice_order(order_id):
+    """Fatura o pedido: fecha o ciclo comercial e APURA a comissão.
+
+    Sem este passo o pedido ficava aprovado para sempre: a comissão existia como
+    "elegível" e nunca virava "apurada", então todo painel de comissão pago
+    mostrava zero. Faturar é o gatilho; o valor já foi congelado na aprovação.
+    """
+    p = g.principal
+    b = body()
+    with tx() as conn:
+        o = conn.execute("SELECT * FROM sales_orders WHERE id=?", (order_id,)).fetchone()
+        if not o:
+            raise RuleError("PEDIDO_INEXISTENTE", "Pedido não encontrado.", status=404)
+        if not p.can_access_company(o["company_id"]):
+            raise RuleError("SEM_ACESSO_EMPRESA", "Sem acesso a esta empresa.", status=403)
+        if o["status"] not in ("APPROVED", "IN_PROCESS"):
+            raise RuleError("STATUS_INVALIDO",
+                            f"Só pedido aprovado é faturado (está {o['status']}).")
+        gates = conn.execute(
+            "SELECT type, state FROM order_gates WHERE order_revision_id IN "
+            "(SELECT id FROM order_revisions WHERE order_id=?)", (order_id,)).fetchall()
+        pendentes = [x["type"] for x in gates if x["state"] == "PENDING"]
+        if pendentes:
+            raise RuleError("GATES_PENDENTES",
+                            "Há gate pendente: " + ", ".join(pendentes) + ".", status=409)
+        nf = (b.get("invoice_number") or "").strip()
+        if not nf:
+            raise RuleError("NOTA_OBRIGATORIA", "Informe o número da nota fiscal.")
+        conn.execute("UPDATE sales_orders SET status='INVOICED', updated_at=? WHERE id=?",
+                     (utcnow(), order_id))
+        # APURA a comissão do pedido aprovado
+        apuradas = 0
+        for ca in conn.execute(
+                "SELECT id FROM commission_accruals WHERE order_id=? AND order_revision=? "
+                "AND state='ELIGIBLE'", (order_id, o["current_revision"])).fetchall():
+            conn.execute("UPDATE commission_accruals SET state='ACCRUED', updated_at=? WHERE id=?",
+                         (utcnow(), ca["id"]))
+            apuradas += 1
+        _event(conn, order_id, o["current_revision"], "INVOICED", p.user_id,
+               "Pedido faturado.", {"nota": nf, "comissoes_apuradas": apuradas})
+        A.audit(conn, p, o["company_id"], "sales_order", order_id, "INVOICE",
+                before={"status": o["status"]},
+                after={"status": "INVOICED", "nota": nf, "comissoes": apuradas})
+        conn.execute("INSERT INTO notifications(id,user_id,company_id,kind,title,body,ref_entity,"
+                     "ref_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                     (new_id(), o["rc_user_id"], o["company_id"], "PEDIDO_FATURADO",
+                      f"Pedido {o['number']} faturado",
+                      f"Nota {nf}. Sua comissão foi apurada.", "sales_order", order_id, utcnow()))
+    return jsonify({"ok": True, "status": "INVOICED", "comissoes_apuradas": apuradas})
+
+
+@bp.post("/orders/<order_id>/pay-commission")
+@auth_required("commission.confirm")
+def pay_commission(order_id):
+    """Marca a comissão apurada do pedido como PAGA (liquidada)."""
+    p = g.principal
+    b = body()
+    with tx() as conn:
+        o = conn.execute("SELECT * FROM sales_orders WHERE id=?", (order_id,)).fetchone()
+        if not o:
+            raise RuleError("PEDIDO_INEXISTENTE", "Pedido não encontrado.", status=404)
+        if not p.can_access_company(o["company_id"]):
+            raise RuleError("SEM_ACESSO_EMPRESA", "Sem acesso a esta empresa.", status=403)
+        n = conn.execute("SELECT COUNT(*) c FROM commission_accruals WHERE order_id=? "
+                         "AND state='ACCRUED'", (order_id,)).fetchone()["c"]
+        if not n:
+            raise RuleError("NADA_APURADO", "Não há comissão apurada neste pedido.", status=422)
+        conn.execute("UPDATE commission_accruals SET state='PAID', updated_at=? "
+                     "WHERE order_id=? AND state='ACCRUED'", (utcnow(), order_id))
+        A.audit(conn, p, o["company_id"], "sales_order", order_id, "COMMISSION_PAID",
+                after={"linhas": n, "referencia": b.get("reference")})
+    return jsonify({"ok": True, "pagas": n})
 
 
 @bp.post("/orders/<order_id>/cancel")

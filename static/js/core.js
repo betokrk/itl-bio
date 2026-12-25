@@ -780,8 +780,16 @@ async function updatePendingBadge() {
   if (!S.token) return;
   try {
     const r = await api('/notifications');
-    const n = (r.items || []).filter(x => !x.read_at).length;
     S.notifications = r.items || [];
+  } catch (e) {}
+  /* O número ao lado de "Aprovações" é a FILA, não o aviso lido: antes o menu
+     mostrava 1 (notificação) enquanto 3 coisas esperavam decisão. */
+  try {
+    if (!hasAny(['customer_approval.decide', 'customer_approval.read.all', 'order.release',
+                 'order.approve.exception', 'order.approve.review'])) return;
+    const f = await api('/approvals/queue?company_id=' + encodeURIComponent(S.company.id));
+    const n = f.total || 0;
+    S.filaAprovacao = n;
     const b = document.getElementById('nav-pending');
     if (b) { b.textContent = n; b.classList.toggle('hide', !n); }
   } catch (e) {}

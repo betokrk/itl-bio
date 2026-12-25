@@ -49,7 +49,10 @@ function funnel(rows, labelKey, valueKey, fmtFn) {
 /* ================================================================ HOME */
 registerScreen('home', async () => {
   const [ind, svc] = await Promise.all([
-    isInd() || hasAny(['dashboard.director', 'dashboard.integrated', 'dashboard.admin'])
+    /* o VENDEDOR também tem BI: sem dashboard.seller aqui, o RC abria o painel
+       sem nenhum número — era o "tudo zerado" que ele via */
+    isInd() || hasAny(['dashboard.seller', 'dashboard.coord', 'dashboard.director',
+                       'dashboard.integrated', 'dashboard.admin'])
       ? api('/dashboard/industrial?' + companyQuery()).catch(() => null) : Promise.resolve(null),
     hasAny(['dashboard.originador', 'dashboard.director.service', 'dashboard.integrated'])
       ? api('/services/dashboard?company_id=' + encodeURIComponent(serviceCompanyId()))
@@ -262,7 +265,8 @@ registerScreen('orders', async (p) => {
     PENDING_REVALIDATION: 'Revalidar', IN_PROCESS: 'Em processo', INVOICED: 'Faturado',
     RETURNED: 'Devolvido', DELIVERED: 'Entregue', COMPLETED: 'Concluído', SUBMITTED: 'Enviado' };
   const filters = [['', 'Todos'], ['APPROVED', 'Aprovados'], ['AWAITING_ADMIN', 'Aguard. admin'],
-                   ['IN_APPROVAL', 'Diretoria'], ['PENDING_GATES', 'Gates'], ['DRAFT', 'Rascunhos']];
+                   ['IN_APPROVAL', 'Diretoria'], ['PENDING_GATES', 'Gates'],
+                   ['INVOICED', 'Faturados'], ['DRAFT', 'Rascunhos']];
   return `<div class="ph"><div><h1>Pedidos</h1>
       <p>${count(r.items.length)} pedido(s) · protocolo, situação e trilha</p></div>
     <div class="act">${hasAny(['order.create']) ? '<button class="btn" data-go="order">＋ Novo pedido</button>' : ''}</div></div>
@@ -270,23 +274,65 @@ registerScreen('orders', async (p) => {
     `<button class="${(p.status || '') === v ? 'on' : ''}" data-filter="${v}">${l}</button>`).join('')}</div>
   <div class="card">${r.items.length ? `<div class="tw"><table class="t clickable">
     <thead><tr><th>Pedido</th><th>Cliente</th><th class="r">Volume</th><th class="r">Total</th>
-    <th>Situação</th><th class="r">Data</th></tr></thead><tbody>
+    <th>Situação</th><th>Comissão</th><th class="r">Data</th><th></th></tr></thead><tbody>
     ${r.items.map(o => `<tr data-order="${esc(o.id)}">
       <td class="strong">${esc(o.number || '—')}</td>
       <td>${esc(o.trade_name || o.legal_name)}<br><small class="muted">${esc(o.rc_name)}</small></td>
       <td class="r">${tons(o.total_kg, 1)}</td>
       <td class="r strong">${money(o.grand_total)}</td>
       <td><span class="chip ${badges[o.status] || 'neutral'}">${lbl[o.status] || o.status}</span></td>
-      <td class="r small muted">${dateBR(o.created_at)}</td></tr>`).join('')}
+      <td>${(o.comissoes_pagas ? '<span class="chip ok">paga</span>'
+            : o.comissoes_apuradas ? '<span class="chip info">apurada</span>'
+            : ['APPROVED', 'IN_PROCESS'].includes(o.status) ? '<span class="chip warn">a apurar</span>'
+            : '<span class="small muted">—</span>')}</td>
+      <td class="r small muted">${dateBR(o.created_at)}</td>
+      <td class="r">${['APPROVED', 'IN_PROCESS'].includes(o.status) && hasAny(['order.release'])
+        ? `<button class="btn xs sec" data-faturar="${esc(o.id)}">Faturar</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : `<div class="empty"><b>Nenhum pedido nesta situação</b>
       ${hasAny(['order.create']) ? '<button class="btn mt12" data-go="order">Criar o primeiro pedido</button>' : ''}</div>`}</div>
   <script type="application/json" id="orders-data">${JSON.stringify(r.items)}</script>`;
 });
 registerScreen('__after_orders', (view) => {
+  view.querySelectorAll('[data-faturar]').forEach(b => b.onclick = (ev) => {
+    ev.stopPropagation();
+    faturarPedido(b.dataset.faturar);
+  });
   view.querySelectorAll('[data-order]').forEach(tr => tr.onclick = () => openOrderModal(tr.dataset.order));
   view.querySelectorAll('[data-filter]').forEach(b => b.onclick = () =>
     navigate('orders', b.dataset.filter ? { status: b.dataset.filter } : {}));
 });
+
+/* Faturar fecha o ciclo e APURA a comissão. Sem isso o pedido ficava aprovado
+   para sempre e a comissão nunca saía de "elegível". */
+function faturarPedido(id) {
+  modal({
+    title: 'Faturar pedido',
+    body: `<div class="alert info mb12"><span class="ai">i</span><div>
+      Faturar encerra a etapa comercial e <b>apura a comissão</b> do vendedor com o
+      valor que foi congelado na aprovação. Não altera o que já foi aprovado.</div></div>
+      <div class="fields"><div class="field full">
+        <label>Número da nota fiscal <span class="req">*</span></label>
+        <input id="ft-nf" placeholder="Ex.: 001234"></div></div>`,
+    footer: `<button class="btn sec" data-close>Cancelar</button>
+      <button class="btn" id="ft-ok">Faturar e apurar comissão</button>`,
+    onMount(el, close) {
+      el.querySelector('#ft-ok').onclick = async () => {
+        const nf = el.querySelector('#ft-nf').value.trim();
+        if (!nf) { toast('Informe o número da nota fiscal.', 'warn'); return; }
+        try {
+          const r = await api('/orders/' + id + '/invoice', { method: 'POST',
+            body: { invoice_number: nf } });
+          close();
+          toast('Pedido faturado. ' + (r.comissoes_apuradas
+            ? 'Comissão apurada: ' + count(r.comissoes_apuradas) + ' linha(s).'
+            : 'Nenhuma comissão elegível neste pedido.'), 'ok');
+          window.ITL.invalidate();
+          navigate('orders', {}, true);
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+    },
+  });
+}
 
 function gateChip(state) {
   const m = { PASSED: ['ok', '✓', 'Liberado'], PENDING: ['warn', '·', 'Pendente'],
@@ -644,42 +690,55 @@ function openNewClient() {
 
 /* =========================================================== APROVAÇÕES */
 registerScreen('approvals', async () => {
-  const tabs = [];
-  if (hasAny(['customer_approval.decide'])) tabs.push('cadastros');
-  tabs.push('comerciais');
+  const q = await api('/approvals/queue?' + companyQuery());
+  const temCadastro = hasAny(['customer_approval.decide', 'customer_approval.read.all']);
+  const temPedido = hasAny(['order.release', 'order.approve.exception', 'order.approve.review']);
+  const tabs = []; 
+  if (temCadastro) tabs.push('cadastros');
+  if (temPedido) tabs.push('comerciais');
   const active = S.params.tab || tabs[0];
-  let inner = '';
+
+  let lista = '';
   if (active === 'cadastros') {
-    const q = await api('/customer-approvals?' + companyQuery());
-    inner = q.items.length ? q.items.map(a => `
+    lista = (q.cadastros || []).length ? q.cadastros.map(a => `
       <div class="lrow">
         <div class="main"><b>${esc(a.trade_name || a.legal_name)}</b>
           <small>${esc(a.document || '')} · enviado ${relTime(a.submitted_at)} por ${esc(a.submitted_by_name || '—')}</small></div>
         <div class="act">
           <button class="btn xs sec" data-approval-client="${esc(a.party_role_id)}">Analisar</button>
         </div></div>`).join('') :
-      '<div class="empty"><b>Nenhum cadastro na fila</b>Cadastros enviados pelos RC aparecem aqui.</div>';
+      '<div class="empty"><b>Nenhum cadastro na fila</b>Cadastros enviados aparecem aqui.</div>';
   } else {
-    const q = new URLSearchParams({ company_id: S.company.id });
-    const r = await api('/orders?' + q.toString());
-    const pend = r.items.filter(o => ['IN_APPROVAL', 'AWAITING_ADMIN', 'PENDING_GATES'].includes(o.status));
-    inner = pend.length ? pend.map(o => {
-      const reasons = (o.approval_reasons || []);
+    const pend = q.pedidos || [];
+    lista = pend.length ? pend.map(o => {
+      let reasons = [];
+      try { reasons = JSON.parse(o.approval_reasons_json || '[]'); } catch (e) { reasons = []; }
       return `<div class="lrow">
         <div class="main"><b>${esc(o.number)} · ${esc(o.trade_name || o.legal_name)}</b>
           <small>${money(o.grand_total)} · ${tons(o.total_kg, 1)} ·
           ${o.status === 'IN_APPROVAL' ? 'exceção para o diretor' :
             o.status === 'AWAITING_ADMIN' ? 'liberação administrativa' : 'gates pendentes'}
-          ${reasons.length ? ' · ' + reasons.map(x => esc(x.type || '')).join(', ') : ''}</small></div>
+          ${reasons.length ? ' · ' + reasons.map(x => esc(x.type || x.code || '')).join(', ') : ''}</small></div>
         <div class="act"><button class="btn xs" data-open-order="${esc(o.id)}">Decidir</button></div>
       </div>`;
     }).join('') : '<div class="empty"><b>Nada aguardando você</b>Quando um pedido cruzar uma alçada, ele aparece aqui.</div>';
   }
+
+  const nCad = (q.cadastros || []).length, nPed = (q.pedidos || []).length;
   return `<div class="ph"><div><h1>Aprovações</h1>
-      <p>Uma decisão por revisão · motivo obrigatório · sem autoaprovação</p></div></div>
+      <p>${count(q.total)} decisão(ões) esperando · uma decisão por revisão, sem autoaprovação</p></div></div>
+    <div class="kpis">
+      <div class="card kpi${nCad ? ' warn' : ''}"><span>Cadastros na fila</span><b>${count(nCad)}</b>
+        <small>${nCad ? 'cliente não vende até aprovar' : 'nada pendente'}</small></div>
+      <div class="card kpi${nPed ? ' warn' : ''}"><span>Pedidos na fila</span><b>${count(nPed)}</b>
+        <small>${nPed ? 'exceção, liberação ou gate' : 'nada pendente'}</small></div>
+      <div class="card kpi ok"><span>Total esperando</span><b>${count(q.total)}</b>
+        <small>este é o número do menu</small></div>
+    </div>
     ${tabs.length > 1 ? `<div class="tabs">${tabs.map(t =>
-      `<button class="${t === active ? 'on' : ''}" data-tab="${t}">${t === 'cadastros' ? 'Cadastros' : 'Exceções e liberação'}</button>`).join('')}</div>` : ''}
-    <div class="card">${inner}</div>
+      `<button class="${t === active ? 'on' : ''}" data-tab="${t}">${t === 'cadastros'
+        ? 'Cadastros (' + nCad + ')' : 'Exceções e liberação (' + nPed + ')'}</button>`).join('')}</div>` : ''}
+    <div class="card">${lista}</div>
     <div class="alert neutral mt16"><span class="ai">i</span><div>
       Aprovar não é editar. O servidor revalida cadastro, fiscal, frete e limites no instante
       da decisão — se algo mudou, a liberação é recusada em vez de passar com valor antigo.</div></div>`;

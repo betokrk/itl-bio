@@ -279,6 +279,50 @@ def report_summary():
                     "scope": p.scope_kind(company)})
 
 
+@bp.get("/approvals/queue")
+@auth_required("customer_approval.decide", "customer_approval.read.all", "order.release",
+               "order.approve.exception", "order.approve.review")
+def approvals_queue():
+    """Tudo que espera decisão de quem está olhando, numa lista só.
+
+    Antes a tela montava a fila juntando duas chamadas e o contador do menu
+    usava NOTIFICAÇÃO (que ninguém gerava), então o menu dizia 1 e a fila
+    tinha 3. A fila é a verdade; o contador vem dela.
+    """
+    p = g.principal
+    company = request.args.get("company_id") or p.primary_company()
+    if not p.can_access_company(company):
+        raise RuleError("SEM_ACESSO_EMPRESA", "Sem acesso a esta empresa.", status=403)
+    conn = get_conn()
+    try:
+        cadastros = []
+        if p.has("customer_approval.decide") or p.has("customer_approval.read.all"):
+            cadastros = [dict(r) for r in conn.execute(
+                "SELECT ca.id, ca.party_role_id, ca.status, ca.submitted_at, "
+                " pt.legal_name, pt.trade_name, pt.document, u.name submitted_by_name "
+                "FROM customer_approvals ca JOIN party_roles pr ON pr.id=ca.party_role_id "
+                "JOIN parties pt ON pt.id=pr.party_id LEFT JOIN users u ON u.id=ca.submitted_by "
+                "WHERE ca.company_id=? AND ca.status='PENDING' ORDER BY ca.submitted_at",
+                (company,))]
+        pedidos = []
+        if p.has("order.release") or p.has("order.approve.exception") or p.has("order.approve.review"):
+            pedidos = [dict(r) for r in conn.execute(
+                "SELECT so.id, so.number, so.status, so.created_at, pt.legal_name, pt.trade_name, "
+                " r.grand_total, r.total_kg, r.approval_reasons_json, u.name rc_name "
+                "FROM sales_orders so JOIN party_roles pr ON pr.id=so.party_role_id "
+                "JOIN parties pt ON pt.id=pr.party_id LEFT JOIN users u ON u.id=so.rc_user_id "
+                "LEFT JOIN order_revisions r ON r.order_id=so.id AND r.revision=so.current_revision "
+                "WHERE so.company_id=? AND so.status IN ('IN_APPROVAL','AWAITING_ADMIN','PENDING_GATES') "
+                "ORDER BY so.created_at", (company,))]
+    finally:
+        conn.close()
+    return jsonify({
+        "cadastros": cadastros, "pedidos": pedidos,
+        "total": len(cadastros) + len(pedidos),
+        "note": "A fila é o que espera decisão AGORA; aprovar não é editar.",
+    })
+
+
 @bp.get("/commission/statement")
 @auth_required("commission.read.own", "commission.read.team", "commission.read.all")
 def commission_statement():

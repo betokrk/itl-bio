@@ -98,6 +98,8 @@ PERMS = {
         "destination_proposal.write", "dashboard.director.service",
         # comissão: parametriza por produto e faixa de desconto, e apura
         "commission.read.all", "commission.write", "commission.confirm",
+        # campo: gestão de vendas acompanha visitas e pipeline do time inteiro
+        "visit.read.all", "opportunity.read.all",
     },
     "CONTROLADORIA": {
         "party.read.all", "order.read.all", "fiscal.read", "fiscal.write",
@@ -126,6 +128,8 @@ PERMS = {
         "contract.approve", "collection.read.all", "collection.write",
         "destination_proposal.write", "dashboard.director.service",
         "commission.read.all", "commission.write",
+        # a diretoria vê a fila de cadastro (lê, não decide por outro)
+        "customer_approval.read.all",
     },
 }
 

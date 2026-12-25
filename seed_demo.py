@@ -55,6 +55,7 @@ def seed_demo_data(force: bool = False) -> dict:
         users = {r["email"]: dict(r) for r in conn.execute("SELECT * FROM users").fetchall()}
         rc = users["rc@itlbio.com.br"]["id"]
         originador = users["originador@itlbio.com.br"]["id"]
+        u_sys = users["admin@itlbio.com.br"]["id"]
         adminv = users["admvendas@itlbio.com.br"]["id"]
         fiscal = users["fiscal@itlbio.com.br"]["id"]
         op = users["operacao@itlbio.com.br"]["id"]
@@ -163,6 +164,20 @@ def seed_demo_data(force: bool = False) -> dict:
                           ["PROSPECT", "QUALIFICATION", "PROPOSAL", "NEGOTIATION", "WON", "PROSPECT"][i],
                           "0.4", str(t["potential"]), (date.today() + timedelta(days=20)).isoformat(),
                           now, now))
+
+        # ------------------------------------------------ trilha de auditoria
+        # Sem isso a tela de Auditoria abria vazia na demonstração.
+        for i, (ent, act, det) in enumerate([
+                ("commission_policy", "PUBLISH", "Tabela de comissão v1 publicada"),
+                ("service_contract", "CREATE", "Contrato de destinação criado"),
+                ("order", "INVOICE", "Pedido faturado — comissão apurada"),
+                ("customer_approval", "DECIDE", "Cadastro aprovado pela administração")]):
+            conn.execute(
+                "INSERT INTO audit_logs(id,at,actor_user_id,actor_email,company_id,entity,entity_id,"
+                "action,before_json,after_json,reason,ip,correlation_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (new_id(), now, u_sys, "admin@itlbio.com.br", INDUSTRIAL, ent, new_id(), act,
+                 None, json.dumps({"demo": True, "detalhe": det}), None, "127.0.0.1", "seed"))
 
         # ------------------------------------------- negociações de destinação
         # A etapa que faltava: potencial do curtume -> conversa -> contrato.
@@ -398,6 +413,11 @@ def _seed_orders(conn, clients, skus, rc, adminv, fiscal, fab, tariff) -> list:
                      (new_id(), rc, oid, sim["totals"]["product_subtotal"], "2.5",
                       (sim["commission"] or {}).get("total", "0"),
                       "ELIGIBLE" if status == "APPROVED" else "ESTIMATED", created, created))
+        faturado = (idx == 1 and status == "APPROVED")
+        if faturado:
+            conn.execute("UPDATE sales_orders SET status='INVOICED' WHERE id=?", (oid,))
+            conn.execute("UPDATE commission_accruals SET state='ACCRUED', updated_at=? "
+                         "WHERE order_id=?", (created, oid))
         for g in sim["gates"]:
             if status == "APPROVED" and g in ("ADMIN", "CREDIT", "FISCAL", "CUSTOMER", "FREIGHT", "DIRECTOR"):
                 conn.execute("UPDATE order_gates SET state='PASSED' WHERE order_revision_id=? AND type=?",
