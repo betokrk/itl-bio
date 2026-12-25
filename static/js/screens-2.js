@@ -567,7 +567,7 @@ registerScreen('__after_order', (view) => {
       payment_days: Number(P.days) || 0, installments: P.installments,
       channel: P.client.segment || 'B2C',
       notes: P.notes, client_order_uuid: P.clientOrderUuid,
-      created_at_client: new Date().toISOString(),
+      created_at_client: window.ITL.nowLocalIso(),
     };
   }
   async function saveDraft() {

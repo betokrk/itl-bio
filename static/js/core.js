@@ -34,11 +34,31 @@ function num(v, d) {
 function int(v) { return v === null || v === undefined ? '—' : fmtBR.format(Number(v)); }
 function tons(kg, d) { return num(Number(kg||0) / 1000, d === undefined ? 1 : d) + ' t'; }
 function pct(v, d) { return v === null || v === undefined ? '—' : num(v, d === undefined ? 1 : d) + '%'; }
+/* Datas de negócio vêm como 'YYYY-MM-DD' (ou ISO com hora). Lemos os campos
+   direto da string: new Date() converteria para o fuso do aparelho e poderia
+   mostrar o dia anterior. */
 function dateBR(iso) {
   if (!iso) return '—';
-  const s = String(iso).slice(0, 10);
-  const [y, m, d] = s.split('-');
-  return d ? `${d}/${m}/${y}` : '—';
+  const s = String(iso).trim();
+  let y, m, d;
+  const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (mIso) { y = mIso[1]; m = mIso[2]; d = mIso[3]; }
+  else {
+    const dt = new Date(s);
+    if (isNaN(dt)) return '—';
+    const br = dt.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    return br;
+  }
+  return `${d}/${m}/${y}`;
+}
+function nowLocalIso() {
+  /* data/hora "de parede" em Brasília, para enviar ao servidor sem ambiguidade */
+  const d = new Date();
+  const p = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(d);
+  const g = k => p.find(x => x.type === k).value;
+  return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}:${g('second')}-03:00`;
 }
 function dateTimeBR(iso) {
   if (!iso) return '—';
@@ -739,7 +759,7 @@ async function boot() {
 /* ---------------------------------------------------------------- export */
 global.ITL = {
   S, api, apiBlob, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, initials,
-  uuid, debounce, toast, modal, confirmDialog, navigate, registerScreen, cached, invalidate,
+  uuid, debounce, toast, modal, confirmDialog, nowLocalIso, navigate, registerScreen, cached, invalidate,
   isOnline, enqueue, syncNow, refreshQueue, qAll, qDel, qPut, kvGet, kvSet, boot,
   renderShell, renderLogin, changePassword, updatePendingBadge, closeAllModals, hasAny,
   deviceId, NAV, MOBILE_NAV, SCREENS,

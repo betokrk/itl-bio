@@ -538,7 +538,7 @@ async function visitModal() {
         next_action_due: el.querySelector('#v-due').value || null,
         location: loc || {},
         location_unavailable_reason: loc ? null : 'Localização não capturada (opcional)',
-        scheduled_at: new Date().toISOString(),
+        scheduled_at: window.ITL.nowLocalIso(),
         local_uuid: window.ITL.uuid(),
       });
       const save = async (offlineMode) => {
