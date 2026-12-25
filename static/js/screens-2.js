@@ -262,7 +262,8 @@ function summaryHTML() {
     <div class="sline"><span>Encargos de prazo</span><b>${cur ? money(cur.interest) : '—'}</b></div>
     <div class="ldiv"></div>
     <div class="sline"><span>Total por tonelada</span><b>${cur ? money(cur.per_ton_effective) : '—'}</b></div>
-    ${internal && sim && sim.commission ? `<div class="sline internal"><span>Comissão prevista</span>
+    ${internal && sim && sim.commission ? `<div class="sline internal"><span>Comissão prevista${
+      sim.authority && sim.authority.requester === 'RC_INDUSTRIAL' ? '' : ' (RC responsável)'}</span>
       <b>${money(sim.commission.total)}</b></div>
       <div class="small internal muted">Previsão — não apurada.</div>` : ''}
     <div class="mt12 internal" id="gates-box">
@@ -297,7 +298,7 @@ function authorityBox(sim) {
 }
 function gateName(t) {
   return { CUSTOMER: 'Cadastro', FISCAL: 'Fiscal', FREIGHT: 'Frete', CREDIT: 'Crédito',
-           DIRECTOR: 'Alçada', ADMIN: 'Liberação' }[t] || t;
+           DIRECTOR: 'Alçada comercial', ADMIN: 'Liberação' }[t] || t;
 }
 
 /* -------------------------------------------------------- comportamento */

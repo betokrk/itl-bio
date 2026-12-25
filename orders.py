@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from db import CENT, dec, get_conn, money, new_id, qkg, s, tx, utcnow
 from engines import (Conflict, RuleError, commission_on, customer_state, evaluate_authority,
+                     requester_role,
                      estimate_route, fiscal_quote, freight_calc, normalize_item,
                      payment_quote, price_line, resolve_commission, resolve_price)
 
@@ -232,7 +233,7 @@ def simulate(conn, principal, payload: dict) -> dict:
     # ---------------- gates
     cust = customer_state(conn, role["id"], company_id)
     auth = evaluate_authority(conn, company_id, ctx_base, max_discount, payment_days, grand,
-                              freight["status"])
+                              freight["status"], requester=requester_role(principal))
     gates = {
         "CUSTOMER": {"state": "PASSED" if cust["state"] == "PASSED" else "BLOCKED",
                      "message": cust["message"], "code": cust["code"],
@@ -257,7 +258,8 @@ def simulate(conn, principal, payload: dict) -> dict:
                      {"state": "PENDING" if auth["needs_director"] else "PASSED",
                       "code": "EXCECAO_DIRETOR" if auth["needs_director"] else "DENTRO_DA_ALCADA",
                       "message": ("Exceção exige aprovação do diretor." if auth["needs_director"]
-                                  else "Dentro da alçada do RC.")}),
+                                  else f"Condição dentro da alçada de "
+                                       f"{'diretoria' if auth['requester'] == 'DIRETOR_INDUSTRIAL' else 'coordenação' if auth['requester'] == 'COORD_INDUSTRIAL' else 'RC'}.")}),
         "ADMIN": {"state": "PENDING", "code": "LIBERACAO_ADMIN",
                   "message": "Liberação final da Administração de Vendas."},
     }
@@ -296,8 +298,9 @@ def simulate(conn, principal, payload: dict) -> dict:
         "commission": ({"lines": comm_lines, "total": str(comm_total),
                         "note": "Previsão. Não apurada."} if can_see_commission else None),
         "authority": {"status": auth["status"], "reasons": auth["reasons"],
-                      "blocked": auth["blocked"],
-                      "rc": _pub_auth(auth["rc"]), "director": _pub_auth(auth["diretor"]),
+                      "blocked": auth["blocked"], "requester": auth.get("requester"),
+                      "rc": _pub_auth(auth["rc"]), "rc_declared": _pub_auth(auth.get("rc_declared")),
+                      "director": _pub_auth(auth["diretor"]),
                       "absolute": _pub_auth(auth["absolute"]),
                       "max_discount_pct": str(max_discount),
                       "weighted_discount_pct": str(weighted_discount)},

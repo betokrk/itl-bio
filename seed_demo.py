@@ -327,6 +327,9 @@ def _seed_orders(conn, clients, skus, rc, adminv, fiscal, fab, tariff) -> list:
         def require(self, *p):
             return None
 
+        def has_role(self, *c):
+            return "RC_INDUSTRIAL" in c
+
         def scope_kind(self, c):
             return "own"
 

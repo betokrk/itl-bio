@@ -38,6 +38,10 @@ class Conflict(Exception):
         super().__init__(message)
 
 
+ROLE_LABEL = {"RC_INDUSTRIAL": "RC", "COORD_INDUSTRIAL": "coordenação",
+              "DIRETOR_INDUSTRIAL": "diretoria"}
+
+
 def _pct(v) -> Decimal:
     return Decimal(str(v or 0))
 
@@ -497,37 +501,56 @@ def resolve_authority(conn, company_id: str, role_code: str, ctx: dict,
             "can_approve_commission_exception": bool(best["can_approve_commission_exception"])}
 
 
+def requester_role(principal) -> str:
+    """
+    Papel de quem está montando o pedido — a alçada é dele, não do RC por padrão.
+    Diretor que vende aplica a própria alçada; coordenação, a dela.
+    """
+    has = getattr(principal, "has_role", None)
+    if callable(has):
+        for papel in ("DIRETOR_INDUSTRIAL", "COORD_INDUSTRIAL", "RC_INDUSTRIAL"):
+            if has(papel):
+                return papel
+    return "RC_INDUSTRIAL"
+
+
 def evaluate_authority(conn, company_id: str, ctx: dict, discount_pct: Decimal,
-                       days: int, order_value: Decimal, freight_status: str) -> dict:
+                       days: int, order_value: Decimal, freight_status: str,
+                       requester: str = "RC_INDUSTRIAL") -> dict:
     """
     Compara a condição com a alçada de cada papel. Devolve a lista de exceções e
     se algo estoura o limite absoluto (bloqueio, não aprovável).
     """
-    rc = resolve_authority(conn, company_id, "RC_INDUSTRIAL", ctx)
+    rc = resolve_authority(conn, company_id, requester, ctx)
+    rc_declared = resolve_authority(conn, company_id, "RC_INDUSTRIAL", ctx)
     diretor = resolve_authority(conn, company_id, "DIRETOR_INDUSTRIAL", ctx)
     absolute = resolve_authority(conn, company_id, "ABSOLUTE", ctx)
 
     reasons = []
     blocked = []
     if not rc:
-        reasons.append({"code": "SEM_ALCADA_RC",
-                        "message": "Nenhuma alçada publicada para o RC neste escopo.",
+        reasons.append({"code": "SEM_ALCADA",
+                        "message": f"Nenhuma alçada publicada para {ROLE_LABEL.get(requester, requester)} "
+                                   "neste escopo.",
                         "values": {}})
     else:
         if discount_pct > rc["max_discount_pct"] + Decimal("0.0001"):
-            reasons.append({"type": "DESCONTO", "code": "DESCONTO_ACIMA_RC",
+            reasons.append({"type": "DESCONTO", "code": "DESCONTO_ACIMA_ALCADA",
                             "message": (f"Desconto de {discount_pct.quantize(Decimal('0.01'))}% "
-                                        f"acima da alçada do RC "
+                                        f"acima da alçada de "
+                                        f"{ROLE_LABEL.get(requester, requester)} "
                                         f"({rc['max_discount_pct'].quantize(Decimal('0.01'))}%)."),
                             "values": {"solicitado": str(discount_pct),
                                        "rc_max": str(rc["max_discount_pct"])}})
         if rc["max_days"] is not None and days > rc["max_days"]:
-            reasons.append({"type": "PRAZO", "code": "PRAZO_ACIMA_RC",
-                            "message": f"Prazo de {days} dias acima do permitido ao RC ({rc['max_days']}).",
-                            "values": {"solicitado": days, "rc_max": rc["max_days"]}})
+            reasons.append({"type": "PRAZO", "code": "PRAZO_ACIMA_ALCADA",
+                            "message": (f"Prazo de {days} dias acima do permitido a "
+                                        f"{ROLE_LABEL.get(requester, requester)} ({rc['max_days']})."),
+                            "values": {"solicitado": days, "max": rc["max_days"]}})
         if rc["max_order_value"] is not None and order_value > rc["max_order_value"]:
-            reasons.append({"type": "VALOR", "code": "VALOR_ACIMA_RC",
-                            "message": f"Valor do pedido acima da alçada do RC.",
+            reasons.append({"type": "VALOR", "code": "VALOR_ACIMA_ALCADA",
+                            "message": f"Valor do pedido acima da alçada de "
+                                       f"{ROLE_LABEL.get(requester, requester)}.",
                             "values": {"solicitado": str(order_value),
                                        "rc_max": str(rc["max_order_value"])}})
     if freight_status in ("PENDING", "MANUAL"):
@@ -572,8 +595,8 @@ def evaluate_authority(conn, company_id: str, ctx: dict, discount_pct: Decimal,
 
     needs_director = bool(reasons)
     return {"reasons": reasons, "blocked": blocked,
-            "needs_director": needs_director,
-            "rc": rc, "diretor": diretor, "absolute": absolute,
+            "needs_director": needs_director, "requester": requester,
+            "rc": rc, "rc_declared": rc_declared, "diretor": diretor, "absolute": absolute,
             "status": "BLOCKED" if blocked else ("EXCEPTION" if needs_director else "WITHIN")}
 
 

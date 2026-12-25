@@ -120,3 +120,37 @@ def test_demonstracao_nao_tem_tela_vazia(client):
                    headers=h).get_json()
     assert len(o["board"]["PROSPECT"]) >= 1 and len(o["board"]["NEGOTIATION"]) >= 1
     assert o["board"]["LOST"], "pipeline sem nenhuma perda (denominador da conversão)"
+
+
+def test_alcada_e_de_quem_vende_nao_do_rc(client):
+    """
+    Diretor que monta o pedido aplica a própria alçada (8%), não os 3% do RC.
+    Um desconto de 5,56% não deve virar exceção quando quem vende é a diretoria.
+    """
+    def token(email):
+        return {"Authorization": "Bearer " + client.post(
+            "/api/v1/login", json={"email": email, "password": "itl2026"}).get_json()["token"]}
+
+    h_dir = token("roberto@itlbio.com.br")
+    h_rc = token("rc@itlbio.com.br")
+    cid = "c0000000-0000-4000-8000-000000000001"
+    cli = client.get(f"/api/v1/parties?company_id={cid}", headers=h_dir).get_json()["items"][0]
+    d = client.get("/api/v1/parties/" + cli["party_role_id"], headers=h_dir).get_json()
+    u = client.get("/api/v1/companies", headers=h_dir).get_json()
+    unit = [x for x in u["units"] if x["kind"] == "DISPATCH"
+            and x["company"].startswith("ITL Bio Industrial")][0]
+    base = {"company_id": cid, "party_role_id": cli["party_role_id"],
+            "billing_site_id": d["sites"][0]["id"], "delivery_site_id": d["sites"][0]["id"],
+            "dispatch_unit_id": unit["id"], "modality": "CIF",
+            "items": [{"sku": "GRA-S25", "packs": 80, "price_per_ton": 1700}],
+            "payment_days": 30, "installments": 1}
+
+    como_dir = client.post("/api/v1/quotes/simulate", headers=h_dir, json=base).get_json()
+    assert como_dir["authority"]["requester"] == "DIRETOR_INDUSTRIAL"
+    assert "diretoria" in como_dir["gates"]["DIRECTOR"]["message"].lower()
+    assert como_dir["authority"]["status"] == "WITHIN", como_dir["authority"]["reasons"]
+
+    como_rc = client.post("/api/v1/quotes/simulate", headers=h_rc, json=base).get_json()
+    assert como_rc["authority"]["requester"] == "RC_INDUSTRIAL"
+    assert como_rc["authority"]["status"] == "EXCEPTION"
+    assert any("RC" in r["message"] for r in como_rc["authority"]["reasons"])
