@@ -1,0 +1,64 @@
+ * Serving Flask app 'app'
+ * Debug mode: off
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on http://127.0.0.1:8117
+Press CTRL+C to quit
+127.0.0.1 - - [25/Dec/2026 16:23:17] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:20] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:20] "GET /static/js/core.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:20] "GET /static/js/screens-4.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:20] "GET /static/js/screens-2.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:20] "GET /static/js/screens-1.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:20] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:27] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:28] "GET /api/v1/session HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:29] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:29] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:29] "GET /api/v1/dashboard/industrial?company_id=c0000000-0000-4000-8000-000000000001 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:30] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:32] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:36] "GET /api/v1/generator-profiles?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:39] "GET /api/v1/collections?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:43] "GET /api/v1/destination-proposals?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:50] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:57] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:57] "GET /static/css/app.css HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:57] "GET /static/js/screens-2.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:57] "GET /static/js/screens-4.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:57] "GET /static/js/core.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:57] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:57] "GET /static/js/screens-1.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:23:58] "GET /static/icons/icon-192.png HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:19] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:26] "GET /static/js/screens-1.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:26] "GET /static/js/screens-2.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:26] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:26] "GET /static/js/screens-4.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:26] "GET /static/css/app.css HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:26] "GET /static/js/core.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:27] "GET /static/icons/icon-192.png HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:36] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:46] "GET /static/js/screens-1.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:46] "GET /static/css/app.css HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:46] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:46] "GET /static/js/core.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:46] "GET /static/js/screens-4.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:46] "GET /static/js/screens-2.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:24:47] "GET /static/icons/icon-192.png HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:00] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:00] "GET /static/css/app.css HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:00] "GET /static/js/core.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:00] "GET /static/js/screens-2.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:00] "GET /static/js/screens-1.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:00] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:00] "GET /static/js/screens-4.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:00] "GET /static/icons/icon-192.png HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:07] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:08] "GET /api/v1/session HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:08] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 16:25:08] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:08] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:08] "GET /api/v1/dashboard/industrial?company_id=c0000000-0000-4000-8000-000000000001 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:09] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:25:21] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 16:25:22] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -

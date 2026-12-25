@@ -1,7 +1,7 @@
 /* ITL Bio — catálogo, serviços, coletas, visitas, pipeline, sync, admin, "mais". */
 (function () {
 'use strict';
-const { S, api, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, toast, modal, confirmDialog, navigate, registerScreen, cached, invalidate, isOnline, enqueue, hasAny, qAll, qDel, syncNow, refreshQueue, parseNum, fmtInput } = window.ITL;
+const { S, api, money, num, int, count, tons, pct, dateBR, dateTimeBR, relTime, esc, toast, modal, confirmDialog, navigate, registerScreen, cached, invalidate, isOnline, enqueue, hasAny, qAll, qDel, syncNow, refreshQueue, parseNum, fmtInput, serviceCompany } = window.ITL;
 function kpi(label, value, sub) {
   return `<div class="kpi"><div class="lbl">${esc(label)}</div>
     <div class="val">${value}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>`;
@@ -233,10 +233,13 @@ registerScreen('services', async () => {
       ${hasAny(['collection.write', 'contract.propose']) ?
         '<button class="btn sec" id="new-collection">＋ Programar coleta</button>' : ''}</div></div>
   <div class="kpis">
+    ${kpi2('Receita de destinação', money(k.receita_t, { zero: true }),
+           'tonelada aceita × preço do contrato' + (k.receita_contratada_t
+             ? ' · contratado no mês ' + money(k.receita_contratada_t, { zero: true }) : ''), 'ok')}
+    ${kpi2('Preço médio realizado', k.preco_medio_t !== null ? money(k.preco_medio_t) + '/t' : 'n/d',
+           k.preco_medio_t === null ? 'nenhuma tonelada aceita no mês' : 'por tonelada aceita')}
     ${kpi2('Potencial mensal', num(k.potential_t, 0) + ' t', 'estimativa das unidades ativas')}
     ${kpi2('Contratado', num(k.contracted_t, 0) + ' t', 'previsão contratual do mês')}
-    ${kpi2('Programado', num(k.scheduled_t, 0) + ' t', 'coletas não canceladas')}
-    ${kpi2('Recebido', num(k.received_t, 0) + ' t', 'pesagem confirmada')}
     ${kpi2('Aceito', num(k.accepted_t, 0) + ' t',
       k.target_t ? `meta ${num(k.target_t, 0)} t · ${pct(k.target_pct, 0)}` : 'sem meta',
       { pct: k.target_pct })}
@@ -261,6 +264,53 @@ registerScreen('services', async () => {
         <div class="sline"><span>Rejeitado no mês</span><b>${num(k.rejected_t, 1)} t</b></div>
       </div></div>
   </div>
+  ${k.sem_preco_contratos ? `<div class="alert warn mb12"><span class="ai">!</span><div>
+    <b>${count(k.sem_preco_contratos)} contrato(s) ativo(s) sem preço por tonelada</b>
+    (${num(k.sem_preco_t, 0)} t/mês). Sem preço a receita dessa tonelada não existe no painel —
+    o peso é contado e o dinheiro fica zero. <button class="btn xs sec mt8" data-go="services"
+    type="button" id="abrir-contratos">Precificar contratos</button></div></div>` : ''}
+
+  <div class="kpis">
+    ${kpi2('Programado', num(k.scheduled_t, 0) + ' t', 'coletas não canceladas')}
+    ${kpi2('Recebido', num(k.received_t, 0) + ' t', 'pesagem confirmada')}
+    ${kpi2('Rejeitado', num(k.rejected_t, 1) + ' t', 'recusado na recepção', k.rejected_t ? 'warn' : '')}
+  </div>
+
+  <div class="card mb16"><div class="card-h"><h3>Valor por tonelada, por tipo de resíduo</h3>
+    <p class="small muted">Preço médio praticado nos contratos ativos</p></div>
+    ${(d.valor_por_tipo || []).length ? `<div class="tw"><table class="t"><thead><tr>
+      <th>Tipo comercial</th><th class="r">Preço médio</th><th class="r">Contratos</th>
+      <th class="r">Volume</th><th class="r">Receita estimada/mês</th></tr></thead>
+      <tbody>${d.valor_por_tipo.map(v => `<tr>
+        <td><b>${esc(v.tipo || '—')}</b></td>
+        <td class="r"><b>${v.preco_medio ? money(v.preco_medio) + '/t' : '—'}</b></td>
+        <td class="r">${count(v.contratos)}</td>
+        <td class="r">${num(v.volume_t, 0)} t</td>
+        <td class="r">${v.preco_medio ? money(v.volume_t * v.preco_medio) : '—'}</td></tr>`).join('')}
+      </tbody></table></div>` :
+      '<div class="empty"><b>Nenhum contrato com preço</b>Preço por tonelada é o que transforma resíduo em receita.</div>'}
+  </div>
+
+  <div class="card mb16"><div class="card-h"><h3>Contratos e receita</h3>
+    <p class="small muted">Do que foi contratado ao que já entrou de dinheiro</p></div>
+    ${(d.contratos_valor || []).length ? `<div class="tw"><table class="t"><thead><tr>
+      <th>Contrato</th><th>Curtume</th><th>Tipo</th><th class="r">Volume/mês</th>
+      <th class="r">Preço/t</th><th class="r">Receita/mês</th><th class="r">Realizado</th>
+      <th>Situação</th></tr></thead>
+      <tbody>${d.contratos_valor.map(c => `<tr>
+        <td><b>${esc(c.number || '—')}</b></td>
+        <td>${esc(c.legal_name)}</td>
+        <td>${esc(c.tipo || '—')}</td>
+        <td class="r">${num(c.volume_t, 0)} t</td>
+        <td class="r">${c.price_per_ton ? money(c.price_per_ton)
+          : `<button class="btn xs" data-precificar="${esc(c.id)}">definir preço</button>`}</td>
+        <td class="r">${c.receita_mes !== null ? money(c.receita_mes, { zero: true }) : '—'}</td>
+        <td class="r">${c.receita_realizada ? money(c.receita_realizada, { zero: true }) : '—'}</td>
+        <td><span class="chip ${c.status === 'ACTIVE' ? 'ok' : 'info'}">${
+          c.status === 'ACTIVE' ? 'Ativo' : 'Em aprovação'}</span></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty"><b>Nenhum contrato</b></div>'}
+  </div>
+
   <div class="card"><div class="card-h"><h3>Coletas recentes</h3>
     <div class="right"><button class="btn xs sec" data-go="collections">Ver todas</button></div></div>
     ${(d.recent || []).length ? `<div class="tw"><table class="t"><thead><tr><th>Origem</th><th>Tipo</th>
@@ -275,6 +325,8 @@ registerScreen('services', async () => {
       '<div class="empty"><b>Nenhuma coleta</b>Contratos ativos geram programação de coleta.</div>'}</div>`;
 });
 registerScreen('__after_services', (view) => {
+  view.querySelectorAll('[data-precificar]').forEach(b => b.onclick = () =>
+    modalPrecificar(b.dataset.precificar));
   const c = view.querySelector('#new-contract');
   if (c) c.onclick = () => modalContract();
   const co = view.querySelector('#new-collection');
@@ -352,6 +404,46 @@ async function modalContract() {
 }
 
 /* Programar coleta: a "entrada" da originação. */
+/* Precificar um contrato vivo: sem preço, a tonelada é contada e a receita é zero. */
+async function modalPrecificar(id) {
+  const d = await api('/services/dashboard?' + serviceQ());
+  const c = (d.contratos_valor || []).find(x => x.id === id);
+  if (!c) { toast('Contrato não encontrado.', 'bad'); return; }
+  modal({
+    title: 'Preço da destinação · ' + c.number,
+    body: `<div class="alert info mb12"><span class="ai">i</span><div>
+      <b>${esc(c.legal_name)}</b> · ${esc(c.tipo || '—')} · ${num(c.volume_t, 0)} t/mês<br>
+      O preço por tonelada é o que transforma o peso em receita. Sem ele, o painel mostra
+      tonelada e esconde dinheiro.</div></div>
+    <div class="fields">
+      <div class="field"><label>Preço por tonelada (R$) <span class="req">*</span></label>
+        <input id="pc-price" inputmode="decimal" value="${c.price_per_ton || ''}" placeholder="180"></div>
+      <div class="field"><label>Quem paga</label><select id="pc-dir">
+        ${['GENERATOR_PAYS|Gerador paga', 'ITL_PAYS|ITL paga pelo resíduo', 'NO_CHARGE|Sem cobrança']
+          .map(o => { const [v, l] = o.split('|');
+            return `<option value="${v}" ${c.direction === v ? 'selected' : ''}>${l}</option>`; }).join('')}
+      </select></div>
+    </div>
+    <div class="small muted">A mudança vale do mês corrente em diante e fica registrada na auditoria
+      com autor e data. Os meses já fechados não são reescritos.</div>`,
+    footer: `<button class="btn sec" data-close>Cancelar</button>
+      <button class="btn" id="pc-save">Salvar preço</button>`,
+    onMount(el, close) {
+      el.querySelector('#pc-save').onclick = async () => {
+        const preco = parseNum(el.querySelector('#pc-price').value);
+        if (preco === null) { toast('Informe o preço por tonelada.', 'warn'); return; }
+        try {
+          await api('/service-contracts/' + id, { method: 'PATCH', body: {
+            price_per_ton: preco, direction: el.querySelector('#pc-dir').value } });
+          window.ITL.invalidate(); close();
+          toast('Preço salvo. A receita passa a considerar esta tonelada.', 'ok');
+          navigate('services', {}, true);
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+    }
+  });
+}
+
 async function modalCollection() {
   const o = await opcoes();
   const [ct] = await Promise.all([api('/service-contracts?company_id=' + serviceCompany())]);
@@ -397,10 +489,16 @@ async function modalCollection() {
 }
 
 function kpi2(l, v, sub, o) {
+  if (typeof o === 'string') o = { tone: o };   // aceita atalho: kpi2(..., 'ok')
   o = o || {};
-  return `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val sm">${v}</div>
+  return `<div class="kpi${o.tone ? ' ' + o.tone : ''}"><div class="lbl">${esc(l)}</div>
+    <div class="val sm">${v}</div>
     ${o.pct !== undefined && o.pct !== null ? `<div class="bar warn"><i style="width:${Math.min(100, o.pct || 0)}%"></i></div>` : ''}
     ${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>`;
+}
+/* soma numérica tolerante a texto decimal vindo do banco */
+function soma(itens, campo) {
+  return (itens || []).reduce((s, x) => s + (Number(x[campo]) || 0), 0);
 }
 function collectChip(s) {
   const m = { ACEITA_TOTAL: ['ok', 'Aceito'], ACEITA_PARCIAL: ['warn', 'Aceite parcial'],
@@ -425,17 +523,33 @@ registerScreen('tanners', async () => {
   <div class="alert warn mb16"><span class="ai">!</span><div>
     <b>Tipo comercial não é classificação ambiental.</b> A classificação técnica oficial é
     campo separado e exige validação do responsável habilitado da ITL.</div></div>
+  <div class="kpis">
+    ${kpi2('Curtumes', count(r.items.length), 'unidades geradoras cadastradas')}
+    ${kpi2('Potencial total', num(soma(r.items, 'potential_kg_month') / 1000, 0) + ' t/mês',
+           'soma do potencial indicado')}
+    ${kpi2('Valor gerado no mês', money(soma(r.items, 'valor_mes'), { zero: true }),
+           'aceito × preço do contrato', 'ok')}
+    ${kpi2('Sem contrato ativo', count(r.items.filter(g => g.sem_contrato).length),
+           'potencial que ainda não é receita',
+           r.items.filter(g => g.sem_contrato).length ? 'warn' : '')}
+  </div>
   <div class="card">${r.items.length ? `<div class="tw"><table class="t">
     <thead><tr><th>Curtume</th><th>UF</th><th>Tipo</th><th class="r">Potencial</th>
-      <th>Qualificação</th><th>Destino atual</th></tr></thead>
+      <th class="r">Aceito mês</th><th class="r">Preço/t</th><th class="r">Valor mês</th>
+      <th>Contrato</th><th>Qualificação</th></tr></thead>
     <tbody>${r.items.map(g => { const v = q[g.qualification_status] || ['neutral', g.qualification_status];
-      return `<tr data-profile="${esc(g.id)}">
+      const ctr = g.sem_contrato ? '<span class="chip warn">sem contrato</span>'
+        : `<span class="chip ${g.contrato_status === 'ACTIVE' ? 'ok' : 'info'}">${esc(g.contrato_numero || '')}</span>`;
+      return `<tr data-profile="${esc(g.id)}" style="cursor:pointer">
         <td><b>${esc(g.legal_name)}</b><br><small class="muted">${esc(g.site_name || '')}</small></td>
         <td>${esc(g.state || '—')}</td>
         <td><span class="chip info">${esc(g.tipo || '—')}</span></td>
         <td class="r">${tons(g.potential_kg_month, 0)}/mês</td>
-        <td><span class="chip ${v[0]}">${v[1]}</span></td>
-        <td class="small muted">${esc(g.current_destination || '—')}</td></tr>`; }).join('')}
+        <td class="r">${g.aceito_mes_kg ? tons(g.aceito_mes_kg, 1) : '—'}</td>
+        <td class="r">${g.preco_ton ? money(g.preco_ton) : '<span class="chip warn">sem preço</span>'}</td>
+        <td class="r"><b>${g.valor_mes ? money(g.valor_mes, { zero: true }) : '—'}</b></td>
+        <td>${ctr}</td>
+        <td><span class="chip ${v[0]}">${v[1]}</span></td></tr>`; }).join('')}
     </tbody></table></div>` : `<div class="empty"><b>Nenhum perfil de geração</b>
       Cadastre um curtume e o perfil de resíduo dele.</div>`}</div>`;
 });
@@ -651,19 +765,30 @@ registerScreen('collections', async () => {
       <p>Programado × recebido × aceito são medições diferentes, nunca somadas</p></div>
     <div class="act">${hasAny(['contract.propose']) ?
       '<button class="btn" id="col-new">＋ Programar coleta</button>' : ''}</div></div>
+  <div class="kpis">
+    ${kpi2('Programado no mês', tons(soma(r.items, 'scheduled_kg'), 0), 'coletas não canceladas')}
+    ${kpi2('Aceito no mês', tons(soma(r.items, 'accepted_kg'), 1), 'pesagem confirmada')}
+    ${kpi2('Valor recebido', money(soma(r.items, 'valor'), { zero: true }),
+           'aceito × preço do contrato', 'ok')}
+    ${kpi2('Sem preço', count(r.items.filter(c => c.accepted_kg && c.valor === null).length),
+           'coleta aceita que não vira receita', 'warn')}
+  </div>
   <div class="card"><div class="tw"><table class="t"><thead><tr>
     <th>Origem / contrato</th><th>Tipo</th><th class="r">Programado</th><th class="r">Recebido</th>
-    <th class="r">Aceito</th><th>Situação</th>${canReceipt ? '<th></th>' : ''}</tr></thead>
+    <th class="r">Aceito</th><th class="r">Preço/t</th><th class="r">Valor</th>
+    <th>Situação</th>${canReceipt ? '<th></th>' : ''}</tr></thead>
   <tbody>${r.items.map(c => `<tr>
     <td><b>${esc(c.legal_name)}</b><br><small class="muted">${esc(c.contrato || '')} · ${dateBR(c.scheduled_date)}</small></td>
     <td>${esc(c.tipo || '—')}</td>
     <td class="r">${tons(c.scheduled_kg, 1)}</td>
     <td class="r">${c.net_kg ? tons(c.net_kg, 1) : '—'}</td>
     <td class="r">${c.accepted_kg ? tons(c.accepted_kg, 1) : '—'}</td>
+    <td class="r">${c.price_per_ton ? money(c.price_per_ton) : '<span class="chip warn">sem preço</span>'}</td>
+    <td class="r"><b>${c.valor !== null && c.valor !== undefined ? money(c.valor, { zero: true }) : '—'}</b></td>
     <td>${collectChip(c.status)}</td>
     ${canReceipt ? `<td class="r">${c.measurement_id ? '<span class="chip ok">pesado</span>' :
       `<button class="btn xs sec" data-receipt="${esc(c.id)}">Pesar</button>`}</td>` : ''}
-  </tr>`).join('') || `<tr><td colspan="7"><div class="empty"><b>Sem coletas</b>
+  </tr>`).join('') || `<tr><td colspan="9"><div class="empty"><b>Sem coletas</b>
     Contratos ativos programam coletas.</div></td></tr>`}</tbody></table></div></div>
   ${canReceipt ? `<div class="alert neutral mt16"><span class="ai">i</span><div>
     A pesagem é registrada pela <b>Operação</b>, não pelo comercial. O aceito nunca pode

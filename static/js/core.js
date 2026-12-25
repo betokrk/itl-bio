@@ -100,6 +100,11 @@ function fmtInput(v) {
   return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/* Telas que operam SEMPRE na empresa de Serviços. Nelas o cabeçalho mostra
+   Serviços, mesmo com a Industrial em foco — senão o diretor lê "Industrial"
+   numa tela de originação e conclui que os números estão errados ou zerados. */
+const TELAS_DE_SERVICO = ['services', 'tanners', 'collections', 'negotiations'];
+
 /* A empresa de SERVIÇOS é fixa: as telas de originação não seguem a empresa em
    foco, senão um diretor com a Industrial selecionada via "0 curtumes". */
 function serviceCompany() {
@@ -475,6 +480,35 @@ const MOBILE_NAV = [
   { id: 'more', label: 'Mais', ico: '⋯' },
 ];
 
+/* Redesenha nome + marcação do seletor. O nome sozinho deixava o botão da
+   Industrial aceso numa tela de Serviços — parecia empresa errada. */
+function atualizarCabecalhoEmpresa() {
+  const nome = document.getElementById('ctx-name');
+  if (nome) nome.textContent = empresaDaTela();
+  const emUso = empresaEmUso();
+  document.querySelectorAll('.csw-b[data-switch]').forEach(b => {
+    b.classList.toggle('on', b.dataset.switch === emUso);
+  });
+}
+
+/* Empresa que a tela atual realmente usa. */
+function empresaEmUso() {
+  if (TELAS_DE_SERVICO.includes(S.route)) {
+    const sv = S.companies.find(c => c.business_type === 'SERVICE');
+    if (sv) return sv.id;
+  }
+  return S.company ? S.company.id : null;
+}
+
+/* Qual empresa o cabeçalho deve mostrar para a tela atual. */
+function empresaDaTela() {
+  if (TELAS_DE_SERVICO.includes(S.route)) {
+    const sv = S.companies.find(c => c.business_type === 'SERVICE');
+    if (sv) return sv.trade_name;
+  }
+  return S.company ? S.company.trade_name : '—';
+}
+
 function navAllowed(item) {
   if (!item.perms || !item.perms.length) return true;
   return item.perms.some(p => S.perms.has(p));
@@ -508,10 +542,10 @@ function renderShell() {
       <header class="top">
         <button class="burger" id="burger" aria-label="Abrir menu">☰</button>
         <div class="ctx">
-          <b id="ctx-name">${esc(S.company ? S.company.trade_name : '—')}</b>
+          <b id="ctx-name">${esc(empresaDaTela())}</b>
           ${S.ambiente === 'DEMO' ? '<span class="chip demo">DEMO</span>' : ''}
           ${S.companies.length > 1 ? `<span class="csw" role="group" aria-label="Empresa em foco">
-            ${S.companies.map(c => `<button class="csw-b ${c.id === (S.company || {}).id ? 'on' : ''}"
+            ${S.companies.map(c => `<button class="csw-b ${c.id === empresaEmUso() ? 'on' : ''}"
               data-switch="${esc(c.id)}" title="Trocar para ${esc(c.trade_name)}">
               ${c.business_type === 'SERVICE' ? 'Serviços' : 'Industrial'}</button>`).join('')}
           </span>` : ''}
@@ -590,15 +624,13 @@ async function navigate(id, params, initial) {
   try {
     const html = await fn(S.params);
     view.innerHTML = html;
-    const ctx = document.getElementById('ctx-name');
-    if (ctx) ctx.textContent = (S.company ? S.company.trade_name : screenTitle(id));
+    atualizarCabecalhoEmpresa();
     if (SCREENS['__after_' + id]) SCREENS['__after_' + id](view, S.params);
     bindCommon();
   } catch (err) {
     if (err.code === 'NAO_AUTENTICADO') return;
     view.innerHTML = screenError(err);
-    const ctx = document.getElementById('ctx-name');
-    if (ctx) ctx.textContent = (S.company ? S.company.trade_name : screenTitle(id));
+    atualizarCabecalhoEmpresa();
   }
 }
 function screenTitle(id) {
@@ -812,6 +844,7 @@ global.ITL = {
   uuid, debounce, toast, modal, confirmDialog, nowLocalIso, navigate, registerScreen, cached, invalidate,
   isOnline, enqueue, syncNow, refreshQueue, qAll, qDel, qPut, kvGet, kvSet, boot,
   renderShell, renderLogin, changePassword, updatePendingBadge, closeAllModals, hasAny,
+  TELAS_DE_SERVICO, empresaDaTela, atualizarCabecalhoEmpresa,
   deviceId, NAV, MOBILE_NAV, SCREENS, parseNum, fmtInput, count, money, num, tons, pct, esc,
   serviceCompany,
 };

@@ -289,3 +289,77 @@ def test_negociacao_recusa_exige_motivo(client):
                     json={"status": "REJECTED"})
     assert r.status_code == 422
     assert r.get_json()["error"]["code"] == "MOTIVO_OBRIGATORIO"
+
+
+def test_painel_de_servicos_mostra_valor_da_destinacao(client):
+    """
+    O painel de Serviços contava tonelada e não dinheiro. Receita = aceito × preço/t.
+    A conta tem de fechar com o que está nos contratos.
+    """
+    h = tok(client, "roberto@itlbio.com.br")
+    d = client.get(f"/api/v1/services/dashboard?company_id={SV}", headers=h).get_json()
+    k = d["kpis"]
+    for campo in ("receita_t", "receita_contratada_t", "preco_medio_t", "sem_preco_contratos"):
+        assert campo in k, f"painel sem {campo}"
+
+    contratos = [c for c in d["contratos_valor"] if c["status"] == "ACTIVE"]
+    assert contratos, "precisa de contrato ativo"
+    soma_prevista = sum(float(c["volume_t"]) * float(c["price_per_ton"])
+                        for c in contratos if c["price_per_ton"])
+    assert abs(soma_prevista - k["receita_contratada_t"]) < 1, (soma_prevista, k)
+
+    soma_realizada = sum(float(c["receita_realizada"] or 0) for c in contratos)
+    assert abs(soma_realizada - k["receita_t"]) < 1, (soma_realizada, k["receita_t"])
+
+    # preço médio = receita / tonelada aceita
+    if k["accepted_t"]:
+        esperado = k["receita_t"] / k["accepted_t"]
+        assert abs(esperado - (k["preco_medio_t"] or 0)) < 1
+
+    # por tipo também fecha
+    for v in d["valor_por_tipo"]:
+        assert v["preco_medio"] is not None
+
+
+def test_contrato_sem_preco_entra_no_alerta_e_pode_ser_precificado(client):
+    h = tok(client, "roberto@itlbio.com.br")
+    op = client.get(f"/api/v1/services/opcoes?company_id={SV}", headers=h).get_json()
+    cts = client.get(f"/api/v1/service-contracts?company_id={SV}", headers=h).get_json()
+    comAtivo = {c["generator_profile_id"] for c in cts["items"] if c["status"] == "ACTIVE"}
+    livre = [g for g in op["generator_profiles"] if g["id"] not in comAtivo][0]
+
+    # contrato sem preço
+    novo = client.post("/api/v1/service-contracts", headers=h, json={
+        "generator_profile_id": livre["id"], "monthly_kg": 40000, "months": 3,
+        "direction": "GENERATOR_PAYS", "company_id": SV})
+    assert novo.status_code == 201, novo.get_json()
+    cid = novo.get_json()["id"]
+    for st in ("IN_APPROVAL", "ACTIVE"):
+        r = client.post(f"/api/v1/service-contracts/{cid}/status", headers=h, json={"status": st})
+        assert r.status_code == 200, r.get_json()
+
+    antes = client.get(f"/api/v1/services/dashboard?company_id={SV}", headers=h).get_json()["kpis"]
+    assert antes["sem_preco_contratos"] >= 1
+    sem_preco = [c for c in client.get(f"/api/v1/services/dashboard?company_id={SV}",
+                                       headers=h).get_json()["contratos_valor"]
+                 if c["id"] == cid][0]
+    assert sem_preco["receita_mes"] is None
+
+    # precifica (antes não existia rota de edição: contrato ficava fora da receita para sempre)
+    ed = client.patch(f"/api/v1/service-contracts/{cid}", headers=h,
+                      json={"price_per_ton": 165})
+    assert ed.status_code == 200, ed.get_json()
+    depois = client.get(f"/api/v1/services/dashboard?company_id={SV}", headers=h).get_json()
+    prec = [c for c in depois["contratos_valor"] if c["id"] == cid][0]
+    assert float(prec["price_per_ton"]) == 165
+    assert abs(float(prec["receita_mes"]) - 40 * 165) < 1
+    assert depois["kpis"]["sem_preco_contratos"] < antes["sem_preco_contratos"]
+
+
+def test_contrato_nao_aceita_volume_zero(client):
+    h = tok(client, "roberto@itlbio.com.br")
+    cts = client.get(f"/api/v1/service-contracts?company_id={SV}", headers=h).get_json()
+    cid = [c for c in cts["items"] if c["status"] == "ACTIVE"][0]["id"]
+    r = client.patch(f"/api/v1/service-contracts/{cid}", headers=h, json={"monthly_kg": 0})
+    assert r.status_code == 422
+    assert r.get_json()["error"]["code"] == "VOLUME_INVALIDO"

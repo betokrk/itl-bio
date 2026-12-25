@@ -95,6 +95,57 @@ def services_dashboard():
             "LEFT JOIN residue_types rt ON rt.id=c.residue_type_id "
             "LEFT JOIN receipt_measurements m ON m.collection_id=c.id "
             "WHERE sc.company_id=? ORDER BY coalesce(c.scheduled_date,'') DESC LIMIT 25", (company,))]
+        # ---------------------------------------------- VALOR DA DESTINAÇÃO
+        # Receita de serviços = tonelada ACEITA x preço por tonelada do contrato.
+        # Sem isso o painel só conta peso e não diz quanto entra de dinheiro.
+        receita = conn.execute(
+            "SELECT"
+            "  coalesce(SUM(CASE WHEN m.accepted_kg IS NOT NULL THEN"
+            "    CAST(m.accepted_kg AS REAL)/1000 * CAST(coalesce(sc.price_per_ton,'0') AS REAL)"
+            "    ELSE 0 END),0) realizada,"
+            "  coalesce(SUM(CASE WHEN m.accepted_kg IS NOT NULL THEN CAST(m.accepted_kg AS REAL)"
+            "    ELSE 0 END),0) base_kg,"
+            "  COUNT(*) n"
+            " FROM receipt_measurements m JOIN collections c ON c.id=m.collection_id"
+            " JOIN service_contracts sc ON sc.id=c.contract_id"
+            " WHERE sc.company_id=? AND substr(coalesce(c.scheduled_date,''),1,7)=?",
+            (company, period)).fetchone()
+        # receita contratada do mês (previsão x preço) e do que ainda não tem preço
+        previsao = conn.execute(
+            "SELECT coalesce(SUM(CAST(cf.contracted_kg AS REAL)/1000 *"
+            "  CAST(coalesce(sc.price_per_ton,'0') AS REAL)),0) v,"
+            " coalesce(SUM(CASE WHEN sc.price_per_ton IS NULL OR sc.price_per_ton=''"
+            "  THEN CAST(cf.contracted_kg AS REAL) ELSE 0 END),0) sem_preco_kg"
+            " FROM contract_forecasts cf JOIN service_contracts sc ON sc.id=cf.contract_id"
+            " WHERE sc.company_id=? AND cf.month=? AND sc.status='ACTIVE'",
+            (company, period)).fetchone()
+        # preço por tipo de resíduo: a média praticada nos contratos ativos
+        por_tipo_valor = [dict(r) for r in conn.execute(
+            "SELECT rt.commercial_code tipo,"
+            "  AVG(CAST(sc.price_per_ton AS REAL)) preco_medio,"
+            "  COUNT(*) contratos,"
+            "  SUM(CAST(sc.monthly_kg AS REAL))/1000 volume_t"
+            " FROM service_contracts sc"
+            " LEFT JOIN residue_types rt ON rt.id=sc.residue_type_id"
+            " WHERE sc.company_id=? AND sc.status='ACTIVE' AND sc.price_per_ton IS NOT NULL"
+            " GROUP BY rt.commercial_code ORDER BY volume_t DESC", (company,))]
+        # custo/resultado por contrato: o que entra e o que falta precificar
+        contratos_valor = [dict(r) for r in conn.execute(
+            "SELECT sc.id, sc.number, pt.legal_name, sc.status, rt.commercial_code tipo,"
+            "  CAST(sc.monthly_kg AS REAL)/1000 volume_t, sc.price_per_ton, sc.direction,"
+            "  CASE WHEN sc.price_per_ton IS NOT NULL THEN"
+            "    CAST(sc.monthly_kg AS REAL)/1000 * CAST(sc.price_per_ton AS REAL) ELSE NULL END receita_mes,"
+            "  coalesce((SELECT SUM(CAST(m2.accepted_kg AS REAL))/1000 * CAST(sc.price_per_ton AS REAL)"
+            "    FROM receipt_measurements m2 JOIN collections c2 ON c2.id=m2.collection_id"
+            "    WHERE c2.contract_id=sc.id AND m2.accepted_kg IS NOT NULL"
+            "    AND substr(coalesce(c2.scheduled_date,''),1,7)=?),0) receita_realizada"
+            " FROM service_contracts sc"
+            " JOIN generator_profiles gp ON gp.id=sc.generator_profile_id"
+            " JOIN party_roles pr2 ON pr2.id=gp.party_role_id"
+            " JOIN parties pt ON pt.id=pr2.party_id"
+            " LEFT JOIN residue_types rt ON rt.id=sc.residue_type_id"
+            " WHERE sc.company_id=? AND sc.status IN ('ACTIVE','IN_APPROVAL')"
+            " ORDER BY receita_mes DESC NULLS LAST LIMIT 50", (period, company))]
         tanners = conn.execute("SELECT COUNT(DISTINCT party_role_id) c FROM generator_profiles gp "
                                "JOIN party_roles pr ON pr.id=gp.party_role_id WHERE pr.company_id=?",
                                (company,)).fetchone()["c"]
@@ -119,8 +170,16 @@ def services_dashboard():
             "target_pct": (round(acc / target_v * 100, 1) if target_v else None),
             "contract_realization_pct": (round(acc / contracted * 100, 1) if contracted else None),
             "tanners": tanners, "qualified": qualified,
+            # ---- valor da destinação
+            "receita_t": round((receita["realizada"] or 0), 2),
+            "receita_contratada_t": round((previsao["v"] or 0), 2),
+            "preco_medio_t": (round((receita["realizada"] or 0) / ((receita["base_kg"] or 0) / 1000), 2)
+                              if (receita["base_kg"] or 0) else None),
+            "sem_preco_t": round((previsao["sem_preco_kg"] or 0) / 1000, 1),
+            "sem_preco_contratos": sum(1 for c in contratos_valor if c["price_per_ton"] is None),
         },
         "by_state": by_state, "by_type": by_type, "pipeline": pipeline,
+        "valor_por_tipo": por_tipo_valor, "contratos_valor": contratos_valor,
         "renewals": ren, "recent": recent,
         "note": "Potencial, contratado, programado, recebido e aceito são medições distintas — "
                 "nunca somadas entre si.",
@@ -180,6 +239,31 @@ def list_profiles():
             sql += f" AND pr.owner_user_id IN ({','.join('?' * len(allowed))})"
             params += allowed
         rows = [dict(r) for r in conn.execute(sql + " ORDER BY pt.legal_name", params)]
+        # valor por curtume: o que já gerou de receita e o que tem contrato vivo
+        mes = date.today().strftime("%Y-%m")
+        for r in rows:
+            ctr = conn.execute(
+                "SELECT sc.id, sc.number, sc.status, sc.price_per_ton, sc.monthly_kg, "
+                "  CAST(sc.monthly_kg AS REAL)/1000 * CAST(coalesce(sc.price_per_ton,'0') AS REAL) receita_mes "
+                "FROM service_contracts sc WHERE sc.generator_profile_id=? "
+                "AND sc.company_id=? ORDER BY CASE sc.status WHEN 'ACTIVE' THEN 0 ELSE 1 END, "
+                "sc.created_at DESC LIMIT 1", (r["id"], company)).fetchone()
+            real = conn.execute(
+                "SELECT coalesce(SUM(CAST(m.accepted_kg AS REAL)),0) kg, "
+                " coalesce(SUM(CASE WHEN sc2.price_per_ton IS NOT NULL THEN "
+                "   CAST(m.accepted_kg AS REAL)/1000 * CAST(sc2.price_per_ton AS REAL) ELSE 0 END),0) valor "
+                "FROM receipt_measurements m JOIN collections c2 ON c2.id=m.collection_id "
+                "JOIN service_contracts sc2 ON sc2.id=c2.contract_id "
+                "WHERE sc2.generator_profile_id=? AND substr(coalesce(c2.scheduled_date,''),1,7)=?",
+                (r["id"], mes)).fetchone()
+            r["contrato_numero"] = ctr["number"] if ctr else None
+            r["contrato_status"] = ctr["status"] if ctr else None
+            r["preco_ton"] = ctr["price_per_ton"] if ctr else None
+            r["receita_mes"] = ctr["receita_mes"] if ctr else None
+            r["aceito_mes_kg"] = real["kg"] if real else 0
+            r["valor_mes"] = real["valor"] if real else 0
+            r["sem_contrato"] = ctr is None
+            r["sem_preco"] = bool(ctr and ctr["price_per_ton"] in (None, "", "0"))
     finally:
         conn.close()
     return jsonify({"items": rows})
@@ -488,6 +572,60 @@ def create_contract():
     return jsonify({"ok": True, "id": cid, "number": number}), 201
 
 
+@bp.patch("/service-contracts/<cid>")
+@auth_required("contract.propose", "destination_proposal.write")
+def update_contract(cid):
+    """Corrige o contrato vivo: preço, volume, condição, prazo.
+
+    Sem isso, contrato criado sem preço ficava para sempre fora da receita —
+    o peso era contado e o dinheiro nunca aparecia.
+    """
+    p = g.principal
+    b = body()
+    company = _company(p, {})
+    permitido = {"monthly_kg", "price_per_ton", "direction", "receiver_unit_id",
+                 "residue_type_id", "starts_on", "ends_on", "terms"}
+    campos = {k: v for k, v in b.items() if k in permitido}
+    if not campos:
+        raise RuleError("NADA_PARA_ALTERAR", "Nenhum campo informado.")
+    with tx() as conn:
+        sc = conn.execute("SELECT * FROM service_contracts WHERE id=? AND company_id=?",
+                          (cid, company)).fetchone()
+        if not sc:
+            raise RuleError("CONTRATO_INEXISTENTE", "Contrato não encontrado.", status=404)
+        if sc["status"] == "CANCELED":
+            raise RuleError("CONTRATO_CANCELADO", "Contrato cancelado não é editado.")
+        sets, vals = [], []
+        for k, v in campos.items():
+            if k == "terms":
+                sets.append("terms_json=?"); vals.append(json.dumps(v, default=str))
+            elif k == "monthly_kg":
+                if float(qkg(v)) <= 0:
+                    raise RuleError("VOLUME_INVALIDO", "O volume mensal precisa ser maior que zero.")
+                sets.append("monthly_kg=?"); vals.append(str(qkg(v)))
+            elif k == "price_per_ton":
+                if v in (None, "", 0, "0"):
+                    sets.append("price_per_ton=NULL"); 
+                else:
+                    if float(money(v)) < 0:
+                        raise RuleError("PRECO_INVALIDO", "Preço não pode ser negativo.")
+                    sets.append("price_per_ton=?"); vals.append(str(money(v)))
+            else:
+                sets.append(k + "=?"); vals.append(v)
+        sets.append("updated_at=?"); vals.append(utcnow())
+        vals.append(cid)
+        conn.execute("UPDATE service_contracts SET " + ", ".join(sets) + " WHERE id=?", vals)
+        # preço novo vale para as previsões ainda em aberto (mês corrente em diante)
+        if "price_per_ton" in campos:
+            conn.execute(
+                "UPDATE contract_forecasts SET basis=? WHERE contract_id=? "
+                "AND month >= substr(?,1,7)",
+                ("preço reajustado em " + utcnow()[:10], cid, utcnow()))
+        A.audit(conn, p, company, "service_contract", cid, "UPDATE",
+                before={k: sc[k] for k in campos if k in sc.keys()}, after=campos)
+    return jsonify({"ok": True})
+
+
 @bp.post("/service-contracts/<cid>/status")
 @auth_required("contract.propose", "contract.approve")
 def contract_status(cid):
@@ -524,8 +662,11 @@ def list_collections():
     conn = get_conn()
     try:
         rows = [dict(r) for r in conn.execute(
-            "SELECT c.*, sc.number contrato, pt.legal_name, rt.commercial_code tipo, "
-            "m.net_kg, m.accepted_kg, m.acceptance, m.id measurement_id "
+            "SELECT c.*, sc.number contrato, sc.price_per_ton, pt.legal_name, "
+            "rt.commercial_code tipo, "
+            "m.net_kg, m.accepted_kg, m.acceptance, m.id measurement_id, "
+            "CASE WHEN m.accepted_kg IS NOT NULL AND sc.price_per_ton IS NOT NULL "
+            "THEN CAST(m.accepted_kg AS REAL)/1000 * CAST(sc.price_per_ton AS REAL) END valor "
             "FROM collections c JOIN service_contracts sc ON sc.id=c.contract_id "
             "JOIN generator_profiles gp ON gp.id=sc.generator_profile_id "
             "JOIN party_roles pr ON pr.id=gp.party_role_id JOIN parties pt ON pt.id=pr.party_id "

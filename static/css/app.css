@@ -469,3 +469,9 @@ select{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns=
 .csw-b + .csw-b { border-left:1px solid var(--line) }
 .csw-b.on { background:var(--green); color:#fff }
 @media (max-width:640px){ .csw-b { padding:5px 8px; font-size:11px } }
+
+/* KPI com tom: o número que importa aparece sem precisar de explicação */
+.kpi.ok{border-left:3px solid var(--green);background:linear-gradient(180deg,#fff,#f6fbf7)}
+.kpi.ok .val{color:var(--green-d)}
+.kpi.warn{border-left:3px solid #d98b17;background:linear-gradient(180deg,#fff,#fffaf1)}
+.kpi.warn .val{color:#8a5a06}

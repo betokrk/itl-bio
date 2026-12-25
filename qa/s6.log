@@ -1,0 +1,23 @@
+ * Serving Flask app 'app'
+ * Debug mode: off
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on http://127.0.0.1:8116
+Press CTRL+C to quit
+127.0.0.1 - - [25/Dec/2026 16:21:05] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:08] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:08] "GET /static/js/core.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:08] "GET /static/js/screens-4.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:08] "GET /static/js/screens-1.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:08] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:08] "GET /static/js/screens-2.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:15] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:16] "GET /api/v1/session HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:16] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:16] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:16] "GET /api/v1/dashboard/industrial?company_id=c0000000-0000-4000-8000-000000000001 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:17] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:20] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:32] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:33] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:37] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 16:21:38] "GET /api/v1/service-contracts?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
