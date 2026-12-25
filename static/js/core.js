@@ -839,6 +839,36 @@ async function boot() {
 }
 
 /* ---------------------------------------------------------------- export */
+/* Rede de segurança: se um arquivo de tela pedir um helper que o núcleo deste
+   aparelho ainda não tem (cache antigo), a tela não cai inteira — o helper
+   devolve vazio e a tela aparece. Sem isso o usuário vê "count is not a
+   function" e não consegue usar nada. */
+const HELPERS_RESERVA = {
+  count: v => (v === null || v === undefined ? '—' : String(v)),
+  money: v => (v === null || v === undefined || v === '' ? '—' : 'R$ ' + Number(v).toFixed(2)),
+  num: (v, d) => (v === null || v === undefined || v === '' ? '—'
+    : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d === undefined ? 1 : d,
+                                         maximumFractionDigits: d === undefined ? 1 : d })),
+  tons: (kg, d) => (Number(kg || 0) / 1000).toLocaleString('pt-BR',
+    { minimumFractionDigits: d === undefined ? 1 : d, maximumFractionDigits: d === undefined ? 1 : d }) + ' t',
+  pct: (v, d) => (v === null || v === undefined ? '—'
+    : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d === undefined ? 1 : d,
+                                         maximumFractionDigits: d === undefined ? 1 : d }) + '%'),
+  dateBR: iso => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '—'),
+  esc: s => String(s === null || s === undefined ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+  parseNum: v => {
+    if (v === null || v === undefined) return null;
+    const s = String(v).trim().replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
+    if (!s) return null;
+    const n = Number(s);
+    return isFinite(n) ? n : null;
+  },
+  hasAny: () => false,
+  serviceCompany: () => (S.company ? S.company.id : null),
+  showVer: () => {},
+};
+
 global.ITL = {
   S, api, apiBlob, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, initials,
   uuid, debounce, toast, modal, confirmDialog, nowLocalIso, navigate, registerScreen, cached, invalidate,
@@ -846,6 +876,6 @@ global.ITL = {
   renderShell, renderLogin, changePassword, updatePendingBadge, closeAllModals, hasAny,
   TELAS_DE_SERVICO, empresaDaTela, atualizarCabecalhoEmpresa,
   deviceId, NAV, MOBILE_NAV, SCREENS, parseNum, fmtInput, count, money, num, tons, pct, esc,
-  serviceCompany,
+  serviceCompany, HELPERS_RESERVA,
 };
 })(window);

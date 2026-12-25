@@ -36,8 +36,8 @@ def _company(p, b):
 
 
 @bp.get("/commission/policies")
-@auth_required("commission.read.all", "commission.read.team", "commission.write",
-               "price.read", "param.manage")
+@auth_required("commission.read.own", "commission.read.all", "commission.read.team",
+               "commission.write", "price.read", "param.manage")
 def list_policies():
     """Versões da tabela de comissão, com as faixas de cada uma."""
     p = g.principal
@@ -67,8 +67,8 @@ def list_policies():
 
 
 @bp.get("/commission/policies/effective")
-@auth_required("commission.read.all", "commission.read.team", "commission.write",
-               "price.read", "quote.simulate")
+@auth_required("commission.read.own", "commission.read.all", "commission.read.team",
+               "commission.write", "price.read", "quote.simulate")
 def effective():
     """A tabela que vale hoje, com o simulador de faixas por produto."""
     p = g.principal
@@ -288,8 +288,8 @@ def publish(pid):
 
 
 @bp.post("/commission/simulate")
-@auth_required("commission.read.all", "commission.read.team", "commission.write",
-               "quote.simulate")
+@auth_required("commission.read.own", "commission.read.all", "commission.read.team",
+               "commission.write", "quote.simulate")
 def simulate():
     """Quanto sai de comissão para um produto num desconto — item a item."""
     p = g.principal

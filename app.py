@@ -149,14 +149,41 @@ def create_app() -> Flask:
     def sw():
         resp = send_from_directory(app.static_folder, "sw.js")
         resp.headers["Cache-Control"] = "no-cache"
+        resp.headers["Cache-Control"] = "no-cache"
         resp.headers["Service-Worker-Allowed"] = "/"
         return resp
+
+    # ---------------------------------------------------------- versionamento
+    # O celular guardava core.js velho e carregava tela nova: metade-nova,
+    # metade-velha, e a tela caía com "count is not a function". Cada arquivo
+    # recebe um carimbo do próprio conteúdo, e o HTML nunca é cacheado.
+    import hashlib
+    import re as _re
+
+    def _carimbo(caminho: str) -> str:
+        try:
+            with open(caminho, "rb") as f:
+                return hashlib.sha1(f.read()).hexdigest()[:10]
+        except OSError:
+            return "0"
+
+    def _html_versionado() -> str:
+        base = app.template_folder
+        with open(os.path.join(base, "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        for m in set(_re.findall(r'/static/(?:js|css)/[\w.-]+', html)):
+            alvo = os.path.join(app.static_folder, m[len("/static/"):])
+            html = html.replace(m + '"', m + "?v=" + _carimbo(alvo) + '"')
+            html = html.replace(m + "'", m + "?v=" + _carimbo(alvo) + "'")
+        return html
 
     @app.get("/")
     @app.get("/app")
     @app.get("/app/<path:any>")
     def index(any=None):
-        return send_from_directory(app.template_folder, "index.html")
+        resp = app.response_class(_html_versionado(), mimetype="text/html")
+        resp.headers["Cache-Control"] = "no-store, must-revalidate"
+        return resp
 
     return app
 

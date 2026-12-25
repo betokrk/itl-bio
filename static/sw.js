@@ -1,7 +1,7 @@
 /* ITL Bio — service worker.
    Shell em cache (abre rápido no campo). API NUNCA é servida do cache: dado de
    negócio envelhecido é pior que uma tela de "sem conexão". */
-const VER = 'itl-v7';
+const VER = 'itl-v9-never-cache-code';
 const SHELL = [
   '/', '/static/css/app.css', '/static/js/core.js', '/static/js/screens-1.js',
   '/static/js/screens-2.js', '/static/js/screens-3.js', '/manifest.webmanifest',
@@ -25,6 +25,12 @@ self.addEventListener('fetch', e => {
   if (e.request.mode === 'navigate') {
     e.respondWith(fetch(e.request).catch(() =>
       caches.match('/').then(r => r || new Response('Sem conexão.', { status: 503 }))));
+    return;
+  }
+  // JS e CSS: sempre da rede (o HTML carrega com ?v=<conteudo>, então não há
+  // ganho em cachear e há risco grave de misturar versões)
+  if (url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/')) {
+    e.respondWith(fetch(e.request));
     return;
   }
   if (url.pathname.startsWith('/static/')) {
