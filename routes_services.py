@@ -144,7 +144,8 @@ def opcoes():
             "AND kind IN ('RECEIVING','DISPATCH') ORDER BY kind, name", (company,)).fetchall()]
         gen = [dict(r) for r in conn.execute(
             "SELECT gp.id, gp.party_role_id, gp.site_id, gp.qualification_status, gp.residue_type_id, "
-            "pt.legal_name FROM generator_profiles gp JOIN party_roles pr ON pr.id=gp.party_role_id "
+            "gp.potential_kg_month, gp.frequency, pt.legal_name "
+            "FROM generator_profiles gp JOIN party_roles pr ON pr.id=gp.party_role_id "
             "JOIN parties pt ON pt.id=pr.party_id WHERE pr.company_id=? AND gp.active=1 "
             "ORDER BY pt.legal_name", (company,)).fetchall()]
         tanners = [dict(r) for r in conn.execute(
@@ -250,6 +251,134 @@ def update_profile(gid):
     return jsonify({"ok": True})
 
 
+@bp.get("/destination-proposals")
+@auth_required("destination_proposal.write", "contract.read.all", "contract.read.own",
+               "contract.read.team", "dashboard.director.service")
+def list_destination_proposals():
+    """Negociações de destinação de Serviços.
+
+    É a etapa entre o potencial do curtume e o contrato: aqui se registra o que
+    foi conversado (preço, frete, prazo) e em que ponto a conversa está.
+    """
+    p = g.principal
+    company = _company(p, {})
+    conn = get_conn()
+    try:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT dp.*, pt.legal_name, rt.commercial_code tipo, gp.potential_kg_month, "
+            "gp.qualification_status, gp.frequency, u.name owner_name, "
+            "sc.number contract_number, sc.status contract_status, sc.id contract_id "
+            "FROM destination_proposals dp "
+            "JOIN generator_profiles gp ON gp.id=dp.generator_profile_id "
+            "JOIN party_roles pr ON pr.id=gp.party_role_id "
+            "JOIN parties pt ON pt.id=pr.party_id "
+            "LEFT JOIN residue_types rt ON rt.id=gp.residue_type_id "
+            "LEFT JOIN users u ON u.id=dp.created_by "
+            "LEFT JOIN service_contracts sc ON sc.proposal_id=dp.id "
+            "WHERE dp.company_id=? ORDER BY dp.created_at DESC LIMIT 200", (company,))]
+        for r in rows:
+            r["sem_contrato_ativo"] = any(
+                x["generator_profile_id"] == r["generator_profile_id"] and x["status"] == "ACTIVE"
+                for x in conn.execute("SELECT generator_profile_id, status FROM service_contracts "
+                                      "WHERE company_id=?", (company,)).fetchall())
+    finally:
+        conn.close()
+    return jsonify({"items": rows})
+
+
+# DRAFT preparando · SUBMITTED enviada · SUBMITTED->APPROVED aceita ·
+# APPROVED->ACTIVE convertida em contrato · RETURNED devolvida · REJECTED recusada
+FLUXO_PROPOSTA = {
+    "DRAFT": {"SUBMITTED", "CANCELED"},
+    "SUBMITTED": {"APPROVED", "RETURNED", "REJECTED"},
+    "RETURNED": {"DRAFT", "SUBMITTED", "REJECTED"},
+    "APPROVED": {"ACTIVE", "RETURNED"},
+    "REJECTED": set(), "ACTIVE": set(), "EXPIRED": set(),
+}
+
+
+@bp.post("/destination-proposals/<pid>/status")
+@auth_required("destination_proposal.write")
+def destination_proposal_status(pid):
+    p = g.principal
+    b = body()
+    novo = (b.get("status") or "").upper()
+    company = _company(p, {})
+    with tx() as conn:
+        dp = conn.execute("SELECT * FROM destination_proposals WHERE id=? AND company_id=?",
+                          (pid, company)).fetchone()
+        if not dp:
+            raise RuleError("PROPOSTA_INEXISTENTE", "Proposta não encontrada.", status=404)
+        if novo not in FLUXO_PROPOSTA.get(dp["status"], set()):
+            raise RuleError("TRANSICAO_INVALIDA",
+                            f"Não é possível passar de {dp['status']} para {novo}.")
+        if novo == "REJECTED" and not (b.get("reason") or "").strip():
+            raise RuleError("MOTIVO_OBRIGATORIO", "Informe o motivo da recusa.")
+        conn.execute("UPDATE destination_proposals SET status=?, updated_at=?, "
+                     "terms_json=? WHERE id=?",
+                     (novo, utcnow(),
+                      json.dumps({**json.loads(dp["terms_json"] or "{}"),
+                                  **({"motivo_recusa": b.get("reason")} if b.get("reason") else {})},
+                                 default=str), pid))
+        A.audit(conn, p, company, "destination_proposal", pid, "STATUS",
+                before={"status": dp["status"]}, after={"status": novo, "motivo": b.get("reason")})
+    return jsonify({"ok": True, "status": novo})
+
+
+@bp.post("/destination-proposals/<pid>/convert")
+@auth_required("contract.propose")
+def destination_proposal_convert(pid):
+    """Aceita a negociação e gera o CONTRATO de destinação, em rascunho."""
+    p = g.principal
+    company = _company(p, {})
+    with tx() as conn:
+        dp = conn.execute("SELECT * FROM destination_proposals WHERE id=? AND company_id=?",
+                          (pid, company)).fetchone()
+        if not dp:
+            raise RuleError("PROPOSTA_INEXISTENTE", "Proposta não encontrada.", status=404)
+        if dp["status"] != "APPROVED":
+            raise RuleError("PROPOSTA_NAO_ACEITA",
+                            "Só proposta ACEITA gera contrato. Marque como aceita primeiro.")
+        ja = conn.execute("SELECT id, number FROM service_contracts WHERE proposal_id=?",
+                          (pid,)).fetchone()
+        if ja:
+            raise RuleError("CONTRATO_JA_EXISTE",
+                            f"Esta negociação já gerou o contrato {ja['number']}.", status=409)
+        gp = conn.execute("SELECT * FROM generator_profiles WHERE id=?",
+                          (dp["generator_profile_id"],)).fetchone()
+        if conn.execute("SELECT 1 FROM service_contracts WHERE company_id=? AND status='ACTIVE' "
+                        "AND generator_profile_id=? AND residue_type_id IS ?",
+                        (company, gp["id"], gp["residue_type_id"])).fetchone():
+            raise RuleError("CONTRATO_CONFLITANTE",
+                            "Já existe contrato ativo para esta unidade e tipo. "
+                            "Suspenda o anterior antes de criar outro.", status=409)
+        ano = utcnow()[:4]
+        seq = conn.execute("SELECT COUNT(*) c FROM service_contracts WHERE company_id=?",
+                           (company,)).fetchone()["c"] + 1
+        numero = f"SRV-{ano}{utcnow()[5:7]}-{seq:03d}"
+        cid = new_id()
+        conn.execute(
+            "INSERT INTO service_contracts(id,company_id,proposal_id,generator_profile_id,"
+            "residue_type_id,receiver_unit_id,number,status,monthly_kg,starts_on,direction,"
+            "price_per_ton,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,'DRAFT',?,?,?,?,?,?)",
+            (cid, company, pid, gp["id"], gp["residue_type_id"],
+             _receptora(conn, company), numero, str(qkg(dp["predicted_kg_month"] or 0)),
+             utcnow()[:10], dp["pricing_direction"], dp["price_per_ton"],
+             utcnow(), utcnow()))
+        conn.execute("UPDATE destination_proposals SET status='ACTIVE', updated_at=? WHERE id=?",
+                     (utcnow(), pid))
+        A.audit(conn, p, company, "service_contract", cid, "CREATE",
+                after={"de_negociacao": pid, "numero": numero})
+    return jsonify({"ok": True, "contract_id": cid, "number": numero}), 201
+
+
+def _receptora(conn, company):
+    r = conn.execute("SELECT id FROM business_units WHERE company_id=? AND active=1 "
+                     "AND kind='RECEIVING' ORDER BY name LIMIT 1", (company,)).fetchone()
+    return r["id"] if r else None
+
+
 @bp.post("/destination-proposals")
 @auth_required("destination_proposal.write")
 def create_destination_proposal():
@@ -266,6 +395,9 @@ def create_destination_proposal():
             raise RuleError("QUALIFICACAO_BLOQUEADA",
                             "Unidade bloqueada tecnicamente. Nenhum lote é encaminhado sem liberação "
                             "do responsável técnico.")
+        if not b.get("pricing_direction"):
+            raise RuleError("CONDICAO_OBRIGATORIA",
+                            "Diga quem paga a destinação: gerador, ITL ou sem cobrança.")
         pid = new_id()
         conn.execute(
             "INSERT INTO destination_proposals(id,company_id,generator_profile_id,version,status,"

@@ -221,3 +221,71 @@ def test_diretoria_opera_originacao(client):
         "residue_type_id": o["residue_types"][0]["id"],
         "potential_kg_month": 60000, "qualification_status": "APTO", "company_id": SV})
     assert perfil.status_code == 201, perfil.get_json()
+
+
+def test_negociacao_de_destinacao(client):
+    """
+    Negociações de Serviços: potencial -> conversa -> aceita -> contrato.
+    A tela não existia; a rota só aceitava POST e a listagem dava 405.
+    """
+    h = tok(client, "roberto@itlbio.com.br")
+    o = client.get(f"/api/v1/services/opcoes?company_id={SV}", headers=h).get_json()
+    # o formulário mostra o potencial de cada curtume: campo vazio mostrava 0,0 t
+    assert all("potential_kg_month" in g for g in o["generator_profiles"])
+
+    # lista (antes: 405)
+    lst = client.get(f"/api/v1/destination-proposals?company_id={SV}", headers=h)
+    assert lst.status_code == 200, lst.get_json()
+
+    # cria uma negociação para um perfil sem contrato ativo
+    cts = client.get(f"/api/v1/service-contracts?company_id={SV}", headers=h).get_json()
+    comAtivo = {c["generator_profile_id"] for c in cts["items"] if c["status"] == "ACTIVE"}
+    livre = [g for g in o["generator_profiles"] if g["id"] not in comAtivo][0]
+
+    sem_condicao = client.post("/api/v1/destination-proposals", headers=h, json={
+        "generator_profile_id": livre["id"], "predicted_kg_month": 70000, "company_id": SV})
+    assert sem_condicao.status_code == 422
+    assert sem_condicao.get_json()["error"]["code"] == "CONDICAO_OBRIGATORIA"
+
+    nova = client.post("/api/v1/destination-proposals", headers=h, json={
+        "generator_profile_id": livre["id"], "predicted_kg_month": 70000,
+        "pricing_direction": "GENERATOR_PAYS", "price_per_ton": 172,
+        "freight_policy": "CIF", "terms": {"combinado": "Coleta mensal."}, "company_id": SV})
+    assert nova.status_code == 201, nova.get_json()
+    pid = nova.get_json()["id"]
+
+    # não pode pular etapas: rascunho não vira contrato
+    salto = client.post(f"/api/v1/destination-proposals/{pid}/convert", headers=h, json={})
+    assert salto.status_code == 422, salto.get_json()
+
+    # rascunho -> enviada -> aceita
+    for st in ("SUBMITTED", "APPROVED"):
+        r = client.post(f"/api/v1/destination-proposals/{pid}/status", headers=h,
+                        json={"status": st})
+        assert r.status_code == 200, r.get_json()
+
+    # aceita -> contrato em rascunho
+    conv = client.post(f"/api/v1/destination-proposals/{pid}/convert", headers=h, json={})
+    assert conv.status_code == 201, conv.get_json()
+    assert conv.get_json()["number"].startswith("SRV-")
+
+    # a negociação passa a apontar o contrato, e converter de novo é recusado
+    de_novo = client.post(f"/api/v1/destination-proposals/{pid}/convert", headers=h, json={})
+    assert de_novo.status_code in (409, 422)
+    lst2 = client.get(f"/api/v1/destination-proposals?company_id={SV}", headers=h).get_json()
+    marcada = [x for x in lst2["items"] if x["id"] == pid][0]
+    assert marcada["status"] == "ACTIVE"
+    assert marcada["contract_number"] == conv.get_json()["number"]
+
+
+def test_negociacao_recusa_exige_motivo(client):
+    h = tok(client, "roberto@itlbio.com.br")
+    lst = client.get(f"/api/v1/destination-proposals?company_id={SV}", headers=h).get_json()
+    enviada = [x for x in lst["items"] if x["status"] == "SUBMITTED"]
+    if not enviada:
+        pytest.skip("sem negociação enviada")
+    pid = enviada[0]["id"]
+    r = client.post(f"/api/v1/destination-proposals/{pid}/status", headers=h,
+                    json={"status": "REJECTED"})
+    assert r.status_code == 422
+    assert r.get_json()["error"]["code"] == "MOTIVO_OBRIGATORIO"

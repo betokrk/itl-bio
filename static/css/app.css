@@ -460,3 +460,12 @@ select{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns=
   .content{padding:0}
   .card{box-shadow:none;border:1px solid #ccc}
 }
+
+/* seletor de empresa em foco no cabeçalho */
+.csw { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden;
+  margin-left:10px; background:#fff; vertical-align:middle }
+.csw-b { border:0; background:transparent; font:inherit; font-size:12px; font-weight:700;
+  color:var(--muted); padding:6px 10px; cursor:pointer }
+.csw-b + .csw-b { border-left:1px solid var(--line) }
+.csw-b.on { background:var(--green); color:#fff }
+@media (max-width:640px){ .csw-b { padding:5px 8px; font-size:11px } }

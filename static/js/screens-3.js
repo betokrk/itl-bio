@@ -675,10 +675,6 @@ function hojeLocal() {
     year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   return p;
 }
-function serviceCompany() {
-  const s = S.companies.find(c => c.business_type === 'SERVICE');
-  return s ? s.id : S.company.id;
-}
 registerScreen('__after_collections', (view) => {
   const nb = view.querySelector('#col-new');
   if (nb) nb.onclick = () => modalCollection();

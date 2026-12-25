@@ -164,6 +164,31 @@ def seed_demo_data(force: bool = False) -> dict:
                           "0.4", str(t["potential"]), (date.today() + timedelta(days=20)).isoformat(),
                           now, now))
 
+        # ------------------------------------------- negociações de destinação
+        # A etapa que faltava: potencial do curtume -> conversa -> contrato.
+        perfis = [dict(r) for r in conn.execute(
+            "SELECT gp.id, gp.residue_type_id, gp.potential_kg_month, gp.qualification_status, "
+            "pt.legal_name FROM generator_profiles gp JOIN party_roles pr ON pr.id=gp.party_role_id "
+            "JOIN parties pt ON pt.id=pr.party_id WHERE pr.company_id=? ORDER BY pt.legal_name",
+            (SERVICE,)).fetchall()]
+        cenarios = [
+            ("SUBMITTED", "GENERATOR_PAYS", "180", "CIF", 12),
+            ("SUBMITTED", "ITL_PAYS", "95", "FOB", 20),
+            ("APPROVED", "GENERATOR_PAYS", "165", "CIF", 25),
+            ("DRAFT", "GENERATOR_PAYS", "150", "A_DEFINIR", 8),
+            ("RETURNED", "NO_CHARGE", None, "CIF", 15),
+        ]
+        for i, pf in enumerate(perfis[:5]):
+            st, dir_, preco, frete, dias = cenarios[i % len(cenarios)]
+            conn.execute(
+                "INSERT INTO destination_proposals(id,company_id,generator_profile_id,version,status,"
+                "predicted_kg_month,pricing_direction,price_per_ton,freight_policy,terms_json,"
+                "valid_until,created_by,created_at,updated_at) VALUES(?,?,?,1,?,?,?,?,?,?,?,?,?,?)",
+                (new_id(), SERVICE, pf["id"], st, str(pf["potential_kg_month"] or 0), dir_, preco,
+                 frete, json.dumps({"combinado": "Coleta semanal; gerador entrega na unidade receptora."
+                                    if frete == "FOB" else "Coleta quinzenal pela ITL, janela de 6h."}),
+                 (date.today() + timedelta(days=dias)).isoformat(), originador, now, now))
+
         # ----------------------------------------------------------- metas
         for m in range(4):
             y, mo = date.today().year, date.today().month - m

@@ -31,7 +31,12 @@ function num(v, d) {
   return n.toLocaleString('pt-BR', { minimumFractionDigits: d === undefined ? 1 : d,
                                      maximumFractionDigits: d === undefined ? 1 : d });
 }
-function int(v) { return v === null || v === undefined ? '—' : fmtBR.format(Number(v)); }
+/* contagem: 7, nunca "R$ 7,00" — confundir os dois deixava a tela com cara de vazia */
+function count(v) {
+  if (v === null || v === undefined) return '—';
+  return Number(v).toLocaleString('pt-BR');
+}
+function int(v) { return count(v); }
 function tons(kg, d) { return num(Number(kg||0) / 1000, d === undefined ? 1 : d) + ' t'; }
 function pct(v, d) { return v === null || v === undefined ? '—' : num(v, d === undefined ? 1 : d) + '%'; }
 /* Datas de negócio vêm como 'YYYY-MM-DD' (ou ISO com hora). Lemos os campos
@@ -93,6 +98,13 @@ function fmtInput(v) {
   const n = parseNum(v);
   if (n === null) return '';
   return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/* A empresa de SERVIÇOS é fixa: as telas de originação não seguem a empresa em
+   foco, senão um diretor com a Industrial selecionada via "0 curtumes". */
+function serviceCompany() {
+  const s = S.companies.find(c => c.business_type === 'SERVICE');
+  return s ? s.id : (S.company ? S.company.id : null);
 }
 
 function initials(n) {
@@ -441,6 +453,7 @@ const NAV = [
   ]},
   { group: 'Bio Serviços', items: [
     { id: 'services', label: 'Originação', ico: '↻', perms: ['dashboard.originador', 'dashboard.director.service', 'contract.read.all'] },
+    { id: 'negotiations', label: 'Negociações', ico: '◆', perms: ['destination_proposal.write', 'contract.read.all', 'dashboard.director.service'] },
     { id: 'tanners', label: 'Curtumes', ico: '⌂', perms: ['generator.read.own', 'generator.read.team', 'generator.read.all'] },
     { id: 'collections', label: 'Coletas', ico: '⇄', perms: ['collection.read.own', 'collection.read.team', 'collection.read.all'] },
   ]},
@@ -495,8 +508,13 @@ function renderShell() {
       <header class="top">
         <button class="burger" id="burger" aria-label="Abrir menu">☰</button>
         <div class="ctx">
-          <b id="ctx-name">—</b>
+          <b id="ctx-name">${esc(S.company ? S.company.trade_name : '—')}</b>
           ${S.ambiente === 'DEMO' ? '<span class="chip demo">DEMO</span>' : ''}
+          ${S.companies.length > 1 ? `<span class="csw" role="group" aria-label="Empresa em foco">
+            ${S.companies.map(c => `<button class="csw-b ${c.id === (S.company || {}).id ? 'on' : ''}"
+              data-switch="${esc(c.id)}" title="Trocar para ${esc(c.trade_name)}">
+              ${c.business_type === 'SERVICE' ? 'Serviços' : 'Industrial'}</button>`).join('')}
+          </span>` : ''}
         </div>
         <div class="spacer"></div>
         <button class="chip neutral" id="net-pill" data-act="net" title="Conectividade">● Online</button>
@@ -512,6 +530,13 @@ function renderShell() {
     ${mn.map(n => `<button data-go="${n.id}" data-mnav="${n.id}" class="${n.primary ? 'primary' : ''}">
       <span class="mi">${n.ico}</span><span>${esc(n.label)}</span></button>`).join('')}
   </nav>`;
+  root.querySelectorAll('[data-switch]').forEach(b => b.onclick = async () => {
+    S.company = S.companies.find(c => c.id === b.dataset.switch);
+    await kvSet('company', S.company.id);
+    window.ITL.invalidate();
+    renderShell();
+    navigate(S.route, {}, true);
+  });
   root.querySelector('#burger').onclick = () => {
     root.querySelector('#nav').classList.add('open');
     root.querySelector('#scrim').classList.add('on');
@@ -566,14 +591,14 @@ async function navigate(id, params, initial) {
     const html = await fn(S.params);
     view.innerHTML = html;
     const ctx = document.getElementById('ctx-name');
-    if (ctx) ctx.textContent = screenTitle(id);
+    if (ctx) ctx.textContent = (S.company ? S.company.trade_name : screenTitle(id));
     if (SCREENS['__after_' + id]) SCREENS['__after_' + id](view, S.params);
     bindCommon();
   } catch (err) {
     if (err.code === 'NAO_AUTENTICADO') return;
     view.innerHTML = screenError(err);
     const ctx = document.getElementById('ctx-name');
-    if (ctx) ctx.textContent = screenTitle(id);
+    if (ctx) ctx.textContent = (S.company ? S.company.trade_name : screenTitle(id));
   }
 }
 function screenTitle(id) {
@@ -787,6 +812,7 @@ global.ITL = {
   uuid, debounce, toast, modal, confirmDialog, nowLocalIso, navigate, registerScreen, cached, invalidate,
   isOnline, enqueue, syncNow, refreshQueue, qAll, qDel, qPut, kvGet, kvSet, boot,
   renderShell, renderLogin, changePassword, updatePendingBadge, closeAllModals, hasAny,
-  deviceId, NAV, MOBILE_NAV, SCREENS, parseNum, fmtInput,
+  deviceId, NAV, MOBILE_NAV, SCREENS, parseNum, fmtInput, count, money, num, tons, pct, esc,
+  serviceCompany,
 };
 })(window);

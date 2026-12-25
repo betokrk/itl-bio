@@ -1,0 +1,33 @@
+ * Serving Flask app 'app'
+ * Debug mode: off
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on http://127.0.0.1:8115
+Press CTRL+C to quit
+127.0.0.1 - - [25/Dec/2026 15:10:02] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:05] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:06] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:06] "GET /static/js/screens-1.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:06] "GET /static/js/screens-2.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:06] "GET /static/js/core.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:06] "GET /static/js/screens-4.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:06] "GET /static/css/app.css HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:06] "GET /static/icons/icon-192.png HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:12] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:13] "GET /api/v1/session HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:13] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 15:10:13] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:13] "GET /api/v1/dashboard/industrial?company_id=c0000000-0000-4000-8000-000000000001 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:13] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:14] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:16] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 15:10:17] "GET /api/v1/destination-proposals?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:24] "GET /api/v1/destination-proposals?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:26] "GET /api/v1/destination-proposals?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:31] "POST /api/v1/destination-proposals/2931ea6b-5a8a-4c60-a9d9-f904157e7302/convert HTTP/1.1" 409 -
+127.0.0.1 - - [25/Dec/2026 15:10:38] "GET /api/v1/services/opcoes?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:39] "GET /api/v1/service-contracts?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:40] "POST /api/v1/destination-proposals HTTP/1.1" 201 -
+127.0.0.1 - - [25/Dec/2026 15:10:41] "POST /api/v1/destination-proposals/3038dc1e-398d-4400-9533-a9526002c3b5/status HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:42] "GET /api/v1/destination-proposals?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:47] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 15:10:48] "GET /api/v1/services/opcoes?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -

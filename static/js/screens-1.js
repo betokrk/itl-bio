@@ -1,7 +1,7 @@
 /* ITL Bio — telas: painel, comercial, pedidos, clientes. */
 (function () {
 'use strict';
-const { S, api, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, toast, modal, confirmDialog, navigate, registerScreen, cached, invalidate, isOnline, enqueue, hasAny, parseNum, fmtInput } = window.ITL;
+const { S, api, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, toast, modal, confirmDialog, navigate, registerScreen, cached, invalidate, isOnline, enqueue, hasAny, parseNum, fmtInput, count } = window.ITL;
 
 const companyQuery = () => 'company_id=' + encodeURIComponent(S.company ? S.company.id : '');
 function serviceCompanyId() {
@@ -97,7 +97,7 @@ registerScreen('home', async () => {
   html += '<div class="kpis">';
   if (k) {
     html += kpi('Pedidos aprovados · mês', money(k.revenue, { zero: true }),
-      `${int(k.orders)} pedido(s) · ticket ${money(k.ticket_medio, { zero: true })}`,
+      `${count(k.orders)} pedido(s) · ticket ${money(k.ticket_medio, { zero: true })}`,
       { pct: k.target_pct, bar: k.target_pct !== null && k.target_pct < 70 ? 'warn' : '' });
     html += kpi('Volume aprovado', tons(k.kg, 1),
       k.target_kg ? `Meta ${tons(k.target_kg, 0)} · ${pct(k.target_kg_pct, 0)}` : 'Sem meta cadastrada',
@@ -239,7 +239,7 @@ registerScreen('industrial', async () => {
     <div class="card"><div class="card-h"><h3>Ranking</h3><p class="small muted">Aprovado no mês</p></div>
       <div style="padding:6px 0">${(d.ranking || []).length ? d.ranking.map((r, i) =>
         `<div class="lrow"><div class="main"><b>${i + 1}. ${esc(r.name)}</b>
-          <small>${int(r.n)} pedido(s)</small></div>
+          <small>${count(r.n)} pedido(s)</small></div>
           <b class="tnum">${money(r.v, { zero: true })}</b></div>`).join('') :
         '<div class="empty"><b>Sem vendas aprovadas</b>O ranking aparece quando houver pedido liberado.</div>'}</div></div>
   </div>
@@ -264,7 +264,7 @@ registerScreen('orders', async (p) => {
   const filters = [['', 'Todos'], ['APPROVED', 'Aprovados'], ['AWAITING_ADMIN', 'Aguard. admin'],
                    ['IN_APPROVAL', 'Diretoria'], ['PENDING_GATES', 'Gates'], ['DRAFT', 'Rascunhos']];
   return `<div class="ph"><div><h1>Pedidos</h1>
-      <p>${int(r.items.length)} pedido(s) · protocolo, situação e trilha</p></div>
+      <p>${count(r.items.length)} pedido(s) · protocolo, situação e trilha</p></div>
     <div class="act">${hasAny(['order.create']) ? '<button class="btn" data-go="order">＋ Novo pedido</button>' : ''}</div></div>
   <div class="tabs">${filters.map(([v, l]) =>
     `<button class="${(p.status || '') === v ? 'on' : ''}" data-filter="${v}">${l}</button>`).join('')}</div>
@@ -330,7 +330,7 @@ async function openOrderModal(id) {
       <th class="r">R$/t</th><th class="r">Desc.</th><th class="r">Subtotal</th></tr></thead><tbody>
       ${d.items.map(i => `<tr><td><b>${esc(i.sku_code)}</b><br>
         <small class="muted">${esc(i.product_name)}</small></td>
-        <td class="r">${tons(i.quantity_kg, 2)}${i.pack_count ? `<br><small class="muted">${int(i.pack_count)} emb.</small>` : ''}</td>
+        <td class="r">${tons(i.quantity_kg, 2)}${i.pack_count ? `<br><small class="muted">${count(i.pack_count)} emb.</small>` : ''}</td>
         <td class="r">${money(i.price_per_ton)}</td>
         <td class="r">${Number(i.discount_pct) ? pct(i.discount_pct, 2) : '—'}</td>
         <td class="r strong">${money(i.subtotal)}</td></tr>`).join('')}
@@ -459,7 +459,7 @@ registerScreen('clients', async (p) => {
     DRAFT: ['neutral', 'Rascunho'], REJECTED: ['bad', 'Recusado'],
     RETURNED: ['warn', 'Devolvido'], REVOKED: ['bad', 'Revogado'], EXPIRED: ['bad', 'Vencido'] };
   return `<div class="ph"><div><h1>Clientes</h1>
-      <p>${int(r.items.length)} cadastro(s) · ${S.scope === 'own' ? 'minha carteira' : 'escopo autorizado'}</p></div>
+      <p>${count(r.items.length)} cadastro(s) · ${S.scope === 'own' ? 'minha carteira' : 'escopo autorizado'}</p></div>
     <div class="act">${hasAny(['party.write.draft', 'party.write.all']) ?
       '<button class="btn" data-act="new-client">＋ Novo cliente</button>' : ''}</div></div>
   <div class="card mb16"><div style="padding:12px">

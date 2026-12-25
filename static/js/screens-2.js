@@ -1,7 +1,7 @@
 /* ITL Bio — simulador de pedido (tela principal de campo). */
 (function () {
 'use strict';
-const { S, api, apiBlob, money, num, int, tons, pct, dateBR, esc, toast, modal, confirmDialog, navigate, registerScreen, hasAny, uuid, isOnline, enqueue, parseNum, fmtInput } = window.ITL;
+const { S, api, apiBlob, money, num, int, tons, pct, dateBR, esc, toast, modal, confirmDialog, navigate, registerScreen, hasAny, uuid, isOnline, enqueue, parseNum, fmtInput, count } = window.ITL;
 
 const P = {
   step: 1, items: [], skus: [], clients: [], sites: [], units: [],
