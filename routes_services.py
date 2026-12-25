@@ -127,6 +127,40 @@ def services_dashboard():
     })
 
 
+@bp.get("/services/opcoes")
+@auth_required("generator.read.own", "generator.read.team", "generator.read.all",
+               "contract.propose", "collection.write", "receipt.write")
+def opcoes():
+    """Listas de apoio dos formulários de originação (nunca hardcode na tela)."""
+    p = g.principal
+    company = _service_company(p)
+    conn = get_conn()
+    try:
+        residues = [dict(r) for r in conn.execute(
+            "SELECT id, commercial_code, description FROM residue_types WHERE active=1 "
+            "ORDER BY commercial_code").fetchall()]
+        receivers = [dict(r) for r in conn.execute(
+            "SELECT id, name, city, state FROM business_units WHERE company_id=? AND active=1 "
+            "AND kind IN ('RECEIVING','DISPATCH') ORDER BY kind, name", (company,)).fetchall()]
+        gen = [dict(r) for r in conn.execute(
+            "SELECT gp.id, gp.party_role_id, gp.site_id, gp.qualification_status, gp.residue_type_id, "
+            "pt.legal_name FROM generator_profiles gp JOIN party_roles pr ON pr.id=gp.party_role_id "
+            "JOIN parties pt ON pt.id=pr.party_id WHERE pr.company_id=? AND gp.active=1 "
+            "ORDER BY pt.legal_name", (company,)).fetchall()]
+        tanners = [dict(r) for r in conn.execute(
+            "SELECT pr.id, pt.legal_name, pt.document FROM party_roles pr JOIN parties pt "
+            "ON pt.id=pr.party_id WHERE pr.company_id=? AND pr.role_type='TANNERY' "
+            "ORDER BY pt.legal_name", (company,)).fetchall()]
+        sites = [dict(r) for r in conn.execute(
+            "SELECT s.id, s.party_id, s.name, s.city, s.state FROM sites s "
+            "JOIN party_roles pr ON pr.party_id=s.party_id WHERE pr.company_id=? AND s.active=1",
+            (company,)).fetchall()]
+    finally:
+        conn.close()
+    return jsonify({"residue_types": residues, "receiver_units": receivers,
+                    "generator_profiles": gen, "tanners": tanners, "sites": sites})
+
+
 @bp.get("/generator-profiles")
 @auth_required("generator.read.own", "generator.read.team", "generator.read.all")
 def list_profiles():
@@ -303,10 +337,20 @@ def create_contract():
              b.get("ends_on"), str(qkg(b.get("monthly_kg") or 0)), b.get("direction"),
              str(money(b.get("price_per_ton"))) if b.get("price_per_ton") else None,
              json.dumps(b.get("terms") or {}, default=str), utcnow(), utcnow()))
-        for f in b.get("forecast") or []:
-            conn.execute("INSERT INTO contract_forecasts(id,contract_id,month,contracted_kg,basis,version) "
-                         "VALUES(?,?,?,?,?,1)", (new_id(), cid, f["month"], str(qkg(f["contracted_kg"])),
-                                                 f.get("basis")))
+        previsao = b.get("forecast") or []
+        if not previsao and b.get("months"):
+            # gera a previsão mensal a partir do volume e da duração do contrato
+            from datetime import date as _d
+            ini = _d.fromisoformat(b.get("starts_on") or _d.today().isoformat())
+            for i in range(int(b["months"])):
+                y, m = ini.year + (ini.month - 1 + i) // 12, (ini.month - 1 + i) % 12 + 1
+                previsao.append({"month": f"{y:04d}-{m:02d}",
+                                 "contracted_kg": b.get("monthly_kg"),
+                                 "basis": "volume informado × duração"})
+        for f in previsao:
+            conn.execute("INSERT OR REPLACE INTO contract_forecasts(id,contract_id,month,contracted_kg,"
+                         "basis,version) VALUES(?,?,?,?,?,1)",
+                         (new_id(), cid, f["month"], str(qkg(f["contracted_kg"])), f.get("basis")))
         A.audit(conn, p, company, "service_contract", cid, "CREATE", after={"number": number},
                 ip=request.remote_addr or "")
     return jsonify({"ok": True, "id": cid, "number": number}), 201
@@ -327,7 +371,7 @@ def contract_status(cid):
             raise RuleError("CONTRATO_INEXISTENTE", "Contrato não encontrado.", status=404)
         if new not in allowed.get(c["status"], set()):
             raise RuleError("TRANSICAO_INVALIDA", f"Não é possível passar de {c['status']} para {new}.")
-        if new == "ACTIVE" and not p.has("contract.approve", "contract.propose"):
+        if new == "ACTIVE" and not (p.has("contract.approve") or p.has("contract.propose")):
             raise RuleError("FORBIDDEN", "Sem permissão para ativar contrato.", status=403)
         conn.execute("UPDATE service_contracts SET status=?, approved_by=?, approved_at=?, updated_at=? "
                      "WHERE id=?",

@@ -1,0 +1,68 @@
+ * Serving Flask app 'app'
+ * Debug mode: off
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on http://127.0.0.1:8111
+Press CTRL+C to quit
+127.0.0.1 - - [25/Dec/2026 14:35:13] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:17] "GET / HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:35:17] "GET /static/js/screens-2.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:17] "GET /static/js/core.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:17] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:17] "GET /static/css/app.css HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:35:17] "GET /static/js/screens-1.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:17] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:35:18] "GET /api/v1/session HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:24] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:25] "GET /api/v1/session HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:25] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:35:25] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:26] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:26] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:33] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:35:33] "GET /api/v1/generator-profiles?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:48] "GET /api/v1/services/opcoes?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:50] "POST /api/v1/parties HTTP/1.1" 201 -
+127.0.0.1 - - [25/Dec/2026 14:35:51] "GET /api/v1/parties/c8e7fd6e-a2e4-4732-a0c0-e41493c7b409 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:35:52] "POST /api/v1/generator-profiles HTTP/1.1" 201 -
+127.0.0.1 - - [25/Dec/2026 14:35:53] "GET /api/v1/generator-profiles?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:36:04] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:36:04] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:36:07] "GET /api/v1/services/opcoes?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:36:08] "POST /api/v1/service-contracts HTTP/1.1" 409 -
+127.0.0.1 - - [25/Dec/2026 14:36:16] "POST /api/v1/service-contracts HTTP/1.1" 201 -
+127.0.0.1 - - [25/Dec/2026 14:36:16] "POST /api/v1/service-contracts/2113a371-f8a9-4f5e-b36a-ac8705a6a5ae/status HTTP/1.1" 422 -
+127.0.0.1 - - [25/Dec/2026 14:36:27] "GET / HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:36:31] "GET /static/js/screens-2.js HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:36:31] "GET /static/js/core.js HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:36:31] "GET /static/js/screens-3.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:36:31] "GET /static/css/app.css HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:36:31] "GET /static/js/screens-1.js HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:36:36] "GET /static/icons/icon-192.png HTTP/1.1" 304 -
+127.0.0.1 - - [25/Dec/2026 14:36:37] "GET /api/v1/session HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:36:37] "GET /api/v1/notifications HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:36:37] "GET /api/v1/services/dashboard?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:36:45] "GET /api/v1/services/opcoes?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:36:51] "POST /api/v1/service-contracts HTTP/1.1" 409 -
+127.0.0.1 - - [25/Dec/2026 14:37:00] "POST /api/v1/login HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:37:01] "GET /api/v1/services/opcoes?company_id=c0000000-0000-4000-8000-000000000002 HTTP/1.1" 200 -
+127.0.0.1 - - [25/Dec/2026 14:37:02] "POST /api/v1/service-contracts HTTP/1.1" 201 -
+127.0.0.1 - - [25/Dec/2026 14:37:03] "POST /api/v1/service-contracts/63b8b320-fd32-4885-b6cd-c63be3f867ac/status HTTP/1.1" 200 -
+[2026-12-25 14:37:04,197] ERROR in app: Exception on /api/v1/service-contracts/63b8b320-fd32-4885-b6cd-c63be3f867ac/status [POST]
+Traceback (most recent call last):
+  File "/home/ethos/.assistant/workspace/.python/lib/python3.14/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/home/ethos/.assistant/workspace/.python/lib/python3.14/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/home/ethos/.assistant/workspace/.python/lib/python3.14/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/home/ethos/.assistant/workspace/.python/lib/python3.14/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/ethos/.assistant/workspace/work/itl-bio/guard.py", line 21, in inner
+    return fn(*a, **kw)
+  File "/home/ethos/.assistant/workspace/work/itl-bio/routes_services.py", line 374, in contract_status
+    if new == "ACTIVE" and not p.has("contract.approve", "contract.propose"):
+                               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Principal.has() takes 2 positional arguments but 3 were given
+127.0.0.1 - - [25/Dec/2026 14:37:04] "POST /api/v1/service-contracts/63b8b320-fd32-4885-b6cd-c63be3f867ac/status HTTP/1.1" 500 -
+127.0.0.1 - - [25/Dec/2026 14:37:05] "POST /api/v1/collections HTTP/1.1" 422 -

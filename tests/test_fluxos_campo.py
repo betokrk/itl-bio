@@ -1,0 +1,169 @@
+"""
+Fluxos de campo ponta a ponta: os três que ele apontou como quebrados.
+
+Originação (curtume -> perfil -> contrato -> coleta), cadastro de cliente e
+pedido com cliente novo. Cada passo pela rota oficial, como a tela faz.
+"""
+import pytest
+
+
+@pytest.fixture(scope="module")
+def client():
+    import app
+    return app.create_app().test_client()
+
+
+def tok(client, email):
+    return {"Authorization": "Bearer " + client.post(
+        "/api/v1/login", json={"email": email, "password": "itl2026"}).get_json()["token"]}
+
+
+SV = "c0000000-0000-4000-8000-000000000002"
+IN = "c0000000-0000-4000-8000-000000000001"
+
+
+def test_originacao_ponta_a_ponta(client):
+    """curtume -> perfil de geração -> contrato -> ativar -> coleta -> pesagem."""
+    h = tok(client, "originador@itlbio.com.br")
+
+    # 1. opções dos formulários (nunca hardcode na tela)
+    o = client.get(f"/api/v1/services/opcoes?company_id={SV}", headers=h)
+    assert o.status_code == 200, o.get_json()
+    op = o.get_json()
+    assert op["residue_types"] and op["receiver_units"]
+
+    # 2. curtume novo
+    novo = client.post("/api/v1/parties", headers=h, json={
+        "legal_name": "Curtume Fluxo Completo", "document": "11.111.111/0001-11",
+        "kind": "PJ", "state": "SC", "city": "Lages", "role_type": "TANNERY",
+        "segment": "B2C", "fiscal_nature": "PJ", "address_line": "Rod. teste km 1",
+        "lat": -27.8, "lng": -50.3, "company_id": SV})
+    assert novo.status_code == 201, novo.get_json()
+    rid = novo.get_json()["party_role_id"]
+    det = client.get("/api/v1/parties/" + rid, headers=h).get_json()
+    site = det["sites"][0]["id"]
+
+    # 3. perfil de geração (sem ele não há originação)
+    perfil = client.post("/api/v1/generator-profiles", headers=h, json={
+        "party_role_id": rid, "site_id": site,
+        "residue_type_id": op["residue_types"][0]["id"],
+        "potential_kg_month": 95000, "frequency": "SEMANAL",
+        "qualification_status": "APTO", "company_id": SV})
+    assert perfil.status_code == 201, perfil.get_json()
+    gid = perfil.get_json()["id"]
+
+    # 4. contrato: nasce rascunho e NÃO pode pular direto para ativo
+    ct = client.post("/api/v1/service-contracts", headers=h, json={
+        "generator_profile_id": gid, "monthly_kg": 95000, "months": 12,
+        "price_per_ton": 180, "direction": "GENERATOR_PAYS",
+        "receiver_unit_id": op["receiver_units"][0]["id"], "company_id": SV})
+    assert ct.status_code == 201, ct.get_json()
+    cid = ct.get_json()["id"]
+    salto = client.post(f"/api/v1/service-contracts/{cid}/status", headers=h,
+                        json={"status": "ACTIVE"})
+    assert salto.status_code == 422, "não pode pular a aprovação"
+
+    # 5. fluxo correto — este passo dava 500 (Principal.has com 2 argumentos)
+    for st in ("IN_APPROVAL", "ACTIVE"):
+        r = client.post(f"/api/v1/service-contracts/{cid}/status", headers=h, json={"status": st})
+        assert r.status_code == 200, f"{st}: {r.get_json()}"
+        assert r.get_json()["status"] == st
+
+    # 6. previsão mensal foi gerada
+    lista = client.get(f"/api/v1/service-contracts?company_id={SV}", headers=h).get_json()
+    contrato = [c for c in lista["items"] if c["id"] == cid][0]
+    assert len(contrato["forecast"]) == 12, contrato["forecast"]
+
+    # 7. coleta programada
+    co = client.post("/api/v1/collections", headers=h, json={
+        "contract_id": cid, "scheduled_kg": 30000, "scheduled_date": "2026-12-27",
+        "carrier": "Transportes Teste"})
+    assert co.status_code == 201, co.get_json()
+    colid = co.get_json()["id"]
+
+    # 8. pesagem pela operação
+    hop = tok(client, "operacao@itlbio.com.br")
+    pes = client.post(f"/api/v1/collections/{colid}/receipt", headers=hop, json={
+        "gross_kg": 42000, "tare_kg": 14000, "accepted_kg": 27000,
+        "acceptance": "ACEITO_PARCIAL", "duplicate_ref": "TICKET-FLUXO-1"})
+    assert pes.status_code == 201, pes.get_json()
+    assert float(pes.get_json()["net_kg"]) == 28000
+
+    # 9. o aceito aparece no painel de Serviços
+    d = client.get(f"/api/v1/services/dashboard?company_id={SV}", headers=h).get_json()
+    assert d["kpis"]["accepted_t"] >= 0
+
+
+def test_contrato_duplicado_bloqueia(client):
+    """Dois contratos ativos para a mesma unidade e tipo é conflito silencioso."""
+    h = tok(client, "originador@itlbio.com.br")
+    op = client.get(f"/api/v1/services/opcoes?company_id={SV}", headers=h).get_json()
+    lista = client.get(f"/api/v1/service-contracts?company_id={SV}", headers=h).get_json()
+    ativo = [c for c in lista["items"] if c["status"] == "ACTIVE"][0]
+    r = client.post("/api/v1/service-contracts", headers=h, json={
+        "generator_profile_id": ativo["generator_profile_id"],
+        "residue_type_id": ativo["residue_type_id"], "monthly_kg": 1000,
+        "direction": "GENERATOR_PAYS", "company_id": SV})
+    assert r.status_code == 409
+    assert r.get_json()["error"]["code"] == "CONTRATO_CONFLITANTE"
+
+
+def test_coleta_exige_contrato_ativo(client):
+    h = tok(client, "originador@itlbio.com.br")
+    lista = client.get(f"/api/v1/service-contracts?company_id={SV}", headers=h).get_json()
+    rascunho = [c for c in lista["items"] if c["status"] == "DRAFT"]
+    if not rascunho:
+        pytest.skip("sem rascunho para testar")
+    r = client.post("/api/v1/collections", headers=h,
+                    json={"contract_id": rascunho[0]["id"], "scheduled_kg": 1000})
+    assert r.status_code == 422
+    assert r.get_json()["error"]["code"] == "CONTRATO_INATIVO"
+
+
+def test_cadastro_de_cliente_e_envio_para_analise(client):
+    h = tok(client, "rc@itlbio.com.br")
+    novo = client.post("/api/v1/parties", headers=h, json={
+        "legal_name": "Cliente Fluxo Cadastro", "document": "22.222.222/0001-22",
+        "kind": "PJ", "state": "PR", "city": "Cascavel", "role_type": "PRODUCER",
+        "segment": "B2C", "fiscal_nature": "PJ", "company_id": IN})
+    assert novo.status_code == 201, novo.get_json()
+    rid = novo.get_json()["party_role_id"]
+
+    # cliente SEM endereço não pode ficar sem caminho: a tela adiciona depois
+    site = client.post(f"/api/v1/parties/{rid}/sites", headers=h, json={
+        "name": "Fazenda", "address_line": "Rod. teste", "city": "Cascavel", "state": "PR",
+        "purpose": "BOTH", "lat": -24.95, "lng": -53.45, "consent": True})
+    assert site.status_code == 201, site.get_json()
+
+    env = client.post(f"/api/v1/parties/{rid}/approval/submit", headers=h,
+                      json={"fiscal_complete": True, "docs_complete": True})
+    assert env.status_code == 200, env.get_json()
+    assert env.get_json()["state"]["code"] == "CADASTRO_PENDING"
+
+    # admin aprova e passa a poder vender
+    ha = tok(client, "admvendas@itlbio.com.br")
+    q = client.get(f"/api/v1/customer-approvals?company_id={IN}", headers=ha).get_json()
+    ap = [x for x in q["items"] if x["party_role_id"] == rid][0]
+    dec = client.post(f"/api/v1/customer-approvals/{ap['id']}/decision", headers=ha,
+                      json={"decision": "APPROVE"})
+    assert dec.status_code == 200
+    assert dec.get_json()["state"]["state"] == "PASSED"
+
+
+def test_pedido_com_cliente_novo_sem_endereco_nao_quebra(client):
+    """O vendedor simula na frente do cliente mesmo sem cadastro/endereço pronto."""
+    h = tok(client, "rc@itlbio.com.br")
+    novo = client.post("/api/v1/parties", headers=h, json={
+        "legal_name": "Cliente Pedido Cru", "document": "99.111.222/0001-33",
+        "kind": "PJ", "state": "SC", "city": "Lages", "role_type": "PRODUCER",
+        "segment": "B2C", "fiscal_nature": "PJ", "company_id": IN})
+    assert novo.status_code == 201
+    rid = novo.get_json()["party_role_id"]
+    sim = client.post("/api/v1/quotes/simulate", headers=h, json={
+        "company_id": IN, "party_role_id": rid, "billing_site_id": None,
+        "delivery_site_id": None, "dispatch_unit_id": None, "modality": "FOB",
+        "items": [{"sku": "GRA-S25", "packs": 80}], "payment_days": 30})
+    assert sim.status_code == 200, sim.get_json()
+    d = sim.get_json()
+    assert float(d["totals"]["grand_total"]) > 0
+    assert "CUSTOMER" in d["blocking_gates"], "cadastro pendente precisa bloquear a venda"

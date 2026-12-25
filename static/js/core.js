@@ -81,6 +81,20 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;',
                                               '"': '&quot;', "'": '&#39;' }[c]));
 }
+/* Número digitado no padrão brasileiro: "1.234,56" e "1234.56" valem igual. */
+function parseNum(v) {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim().replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
+  if (!s) return null;
+  const n = Number(s);
+  return isFinite(n) ? n : null;
+}
+function fmtInput(v) {
+  const n = parseNum(v);
+  if (n === null) return '';
+  return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 function initials(n) {
   const parts = String(n || '?').replace(/[()\[\].,-]/g, ' ').trim().split(/\s+/)
     .filter(x => /[A-Za-zÀ-ÿ]/.test(x));
@@ -404,7 +418,9 @@ async function loadSession() {
   S.company = S.companies.find(c => c.id === saved) || prefer || S.companies[0];
   if (S.user && s.user.name) S.user.name = s.user.name;
   renderShell();
-  navigate(location.hash.replace('#/', '') || 'home', {}, true);
+  const inicial = (location.hash || '').replace(/^#\/?/, '') || 'home';
+  S.params = {};
+  navigate(inicial, {}, true);
   startBackgroundSync();
 }
 function hasAny(perms) { return perms.some(p => S.perms.has(p)); }
@@ -524,9 +540,14 @@ const SCREENS = {};
 function registerScreen(id, fn) { SCREENS[id] = fn; }
 async function navigate(id, params, initial) {
   if (!id) id = 'home';
-  if (!initial && S.route === id && JSON.stringify(params || {}) === JSON.stringify(S.params)) return;
+  params = params || {};
+  /* Não sair cedo quando a URL já aponta para outra tela: S.route e hash podem
+     divergir (login, reload, clique duplo) e a tela pedida nunca abria. */
+  const mesmoHash = location.hash === '#/' + id;
+  if (!initial && S.route === id && mesmoHash &&
+      JSON.stringify(params) === JSON.stringify(S.params)) return;
   S.route = id;
-  S.params = params || {};
+  S.params = params;
   if (location.hash !== '#/' + id) history.replaceState(null, '', '#/' + id);
   document.querySelectorAll('.nav-item[data-go]').forEach(b =>
     b.classList.toggle('active', b.dataset.go === id));
@@ -676,6 +697,10 @@ function deviceId() {
   if (!d) { d = uuid(); localStorage.setItem('itl-device', d); }
   return d;
 }
+window.addEventListener('hashchange', () => {
+  const alvo = (location.hash || '').replace(/^#\/?/, '') || 'home';
+  if (alvo !== S.route) navigate(alvo, {}, true);
+});
 let bgTimer = null;
 function startBackgroundSync() {
   if (bgTimer) clearInterval(bgTimer);
@@ -762,6 +787,6 @@ global.ITL = {
   uuid, debounce, toast, modal, confirmDialog, nowLocalIso, navigate, registerScreen, cached, invalidate,
   isOnline, enqueue, syncNow, refreshQueue, qAll, qDel, qPut, kvGet, kvSet, boot,
   renderShell, renderLogin, changePassword, updatePendingBadge, closeAllModals, hasAny,
-  deviceId, NAV, MOBILE_NAV, SCREENS,
+  deviceId, NAV, MOBILE_NAV, SCREENS, parseNum, fmtInput,
 };
 })(window);

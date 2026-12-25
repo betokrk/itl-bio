@@ -1,9 +1,7 @@
 /* ITL Bio — telas: painel, comercial, pedidos, clientes. */
 (function () {
 'use strict';
-const { S, api, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, toast,
-        modal, confirmDialog, navigate, registerScreen, cached, invalidate, isOnline,
-        enqueue, hasAny } = window.ITL;
+const { S, api, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, toast, modal, confirmDialog, navigate, registerScreen, cached, invalidate, isOnline, enqueue, hasAny, parseNum, fmtInput } = window.ITL;
 
 const companyQuery = () => 'company_id=' + encodeURIComponent(S.company ? S.company.id : '');
 function serviceCompanyId() {
@@ -545,7 +543,8 @@ async function openClientModal(roleId) {
         <b>${money(o.grand_total)}</b></div>`).join('')}` : ''}`;
   let footer = '<button class="btn sec" data-close>Fechar</button>';
   if (canSubmit && (!ap || ['DRAFT', 'RETURNED', 'REJECTED', 'EXPIRED'].includes(ap.status))) {
-    footer = `<button class="btn" data-act="submit-approval">Enviar para análise</button>` + footer;
+    footer = `<button class="btn ghost" data-act="add-site">＋ Endereço</button>
+      <button class="btn" data-act="submit-approval">Enviar para análise</button>` + footer;
   }
   if (canDecide && ap && ap.status === 'PENDING') {
     footer = `<button class="btn danger" data-act="reject">Recusar</button>
@@ -554,6 +553,8 @@ async function openClientModal(roleId) {
   modal({
     title: 'Cliente', body, footer,
     onMount(el, close) {
+      const ad = el.querySelector('[data-act="add-site"]');
+      if (ad) ad.onclick = () => addSiteModal(roleId, close);
       const sub = el.querySelector('[data-act="submit-approval"]');
       if (sub) sub.onclick = async () => {
         try {
@@ -691,6 +692,54 @@ registerScreen('__after_approvals', (view) => {
   view.querySelectorAll('[data-approval-client]').forEach(b => b.onclick = () =>
     openClientModal(b.dataset.approvalClient));
 });
+
+function addSiteModal(roleId, onDone) {
+  modal({
+    title: 'Endereço do cliente',
+    body: `<div class="fields">
+      <div class="field full"><label>Identificação</label><input id="as-name" placeholder="Sede, fazenda, unidade"></div>
+      <div class="field full"><label>Endereço <span class="req">*</span></label><input id="as-addr"></div>
+      <div class="field"><label>Município</label><input id="as-city"></div>
+      <div class="field"><label>UF</label><select id="as-state">
+        ${['SC','PR','RS','SP','MG','GO','MS','MT','BA','ES'].map(u => `<option>${u}</option>`).join('')}</select></div>
+      <div class="field"><label>Finalidade</label><select id="as-purpose">
+        <option value="BOTH">Faturamento e entrega</option><option value="FISCAL">Faturamento</option>
+        <option value="DELIVERY">Entrega</option><option value="GENERATOR">Unidade geradora</option></select></div>
+      <div class="field"><label>Latitude</label><input id="as-lat" inputmode="decimal"></div>
+      <div class="field"><label>Longitude</label><input id="as-lng" inputmode="decimal"></div>
+      <div class="field full"><div class="alert info"><span class="ai">i</span><div>
+        Sem coordenadas o frete fica <b>pendente</b> — o sistema não estima rota no escuro.</div></div></div>
+    </div>`,
+    footer: `<button class="btn sec" data-close>Cancelar</button>
+      <button class="btn sec" id="as-gps">Usar GPS</button>
+      <button class="btn" id="as-save">Salvar endereço</button>`,
+    onMount(el, close) {
+      el.querySelector('#as-gps').onclick = () => {
+        if (!navigator.geolocation) { toast('Sem GPS neste aparelho.', 'warn'); return; }
+        navigator.geolocation.getCurrentPosition(p => {
+          el.querySelector('#as-lat').value = p.coords.latitude.toFixed(6);
+          el.querySelector('#as-lng').value = p.coords.longitude.toFixed(6);
+          toast('Coordenadas preenchidas.', 'ok');
+        }, () => toast('Sem GPS; digite as coordenadas.', 'warn'), { timeout: 12000 });
+      };
+      el.querySelector('#as-save').onclick = async () => {
+        const addr = el.querySelector('#as-addr').value.trim();
+        if (!addr) { toast('Informe o endereço.', 'warn'); return; }
+        try {
+          await api('/parties/' + roleId + '/sites', { method: 'POST', body: {
+            name: el.querySelector('#as-name').value, address_line: addr,
+            city: el.querySelector('#as-city').value, state: el.querySelector('#as-state').value,
+            purpose: el.querySelector('#as-purpose').value,
+            lat: parseNum(el.querySelector('#as-lat').value),
+            lng: parseNum(el.querySelector('#as-lng').value), consent: true } });
+          close(); toast('Endereço salvo.', 'ok');
+          if (onDone) onDone();
+          navigate(S.route, S.params, true);
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+    }
+  });
+}
 
 window.ITL.openOrderModal = openOrderModal;
 window.ITL.openClientModal = openClientModal;

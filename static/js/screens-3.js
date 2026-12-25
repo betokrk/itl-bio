@@ -1,9 +1,7 @@
 /* ITL Bio — catálogo, serviços, coletas, visitas, pipeline, sync, admin, "mais". */
 (function () {
 'use strict';
-const { S, api, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, toast, modal,
-        confirmDialog, navigate, registerScreen, cached, invalidate, isOnline, enqueue,
-        hasAny, qAll, qDel, syncNow, refreshQueue } = window.ITL;
+const { S, api, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, toast, modal, confirmDialog, navigate, registerScreen, cached, invalidate, isOnline, enqueue, hasAny, qAll, qDel, syncNow, refreshQueue, parseNum, fmtInput } = window.ITL;
 function kpi(label, value, sub) {
   return `<div class="kpi"><div class="lbl">${esc(label)}</div>
     <div class="val">${value}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>`;
@@ -226,7 +224,11 @@ registerScreen('services', async () => {
   return `<div class="ph"><div><h1>Originação</h1>
       <p>${esc(d.period)} · captação de resíduos nos estados de atuação</p></div>
     <div class="act">${hasAny(['generator.write']) ?
-      '<button class="btn" data-go="tanners">＋ Novo curtume</button>' : ''}</div></div>
+      '<button class="btn" data-go="tanners">＋ Novo curtume</button>' : ''}
+      ${hasAny(['contract.propose', 'contract.approve']) ?
+        '<button class="btn sec" id="new-contract">＋ Contrato</button>' : ''}
+      ${hasAny(['collection.write', 'contract.propose']) ?
+        '<button class="btn sec" id="new-collection">＋ Programar coleta</button>' : ''}</div></div>
   <div class="kpis">
     ${kpi2('Potencial mensal', num(k.potential_t, 0) + ' t', 'estimativa das unidades ativas')}
     ${kpi2('Contratado', num(k.contracted_t, 0) + ' t', 'previsão contratual do mês')}
@@ -269,6 +271,128 @@ registerScreen('services', async () => {
         <td>${collectChip(c.status || c.acceptance)}</td></tr>`).join('')}</tbody></table></div>` :
       '<div class="empty"><b>Nenhuma coleta</b>Contratos ativos geram programação de coleta.</div>'}</div>`;
 });
+registerScreen('__after_services', (view) => {
+  const c = view.querySelector('#new-contract');
+  if (c) c.onclick = () => modalContract();
+  const co = view.querySelector('#new-collection');
+  if (co) co.onclick = () => modalCollection();
+});
+
+/* Contrato de destinação: sem ele a coleta não existe e o potencial não vira tonelada. */
+async function modalContract() {
+  const o = await opcoes();
+  const aptos = o.generator_profiles;
+  if (!aptos.length) {
+    toast('Cadastre o perfil de geração de um curtume primeiro.', 'warn');
+    return;
+  }
+  modal({
+    title: 'Novo contrato de destinação',
+    wide: true,
+    body: `<div class="fields">
+      <div class="field full"><label>Curtume / unidade geradora <span class="req">*</span></label>
+        <select id="cc-prof">${aptos.map(g =>
+          `<option value="${esc(g.id)}">${esc(g.legal_name)} — ${esc(g.qualification_status)}</option>`).join('')}</select></div>
+      <div class="field"><label>Tipo de resíduo</label><select id="cc-res">
+        ${o.residue_types.map(r => `<option value="${esc(r.id)}">Tipo ${esc(r.commercial_code)}</option>`).join('')}</select></div>
+      <div class="field"><label>Unidade receptora</label><select id="cc-recv">
+        ${o.receiver_units.map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select></div>
+      <div class="field"><label>Volume mensal (t) <span class="req">*</span></label>
+        <input id="cc-kg" inputmode="decimal" placeholder="120"></div>
+      <div class="field"><label>Duração (meses)</label><input id="cc-months" inputmode="numeric" value="12"></div>
+      <div class="field"><label>Início</label><input id="cc-start" type="date" value="${hojeLocal()}"></div>
+      <div class="field"><label>Fim</label><input id="cc-end" type="date"></div>
+      <div class="field"><label>Condição econômica</label><select id="cc-dir">
+        <option value="GENERATOR_PAYS">Gerador paga a destinação</option>
+        <option value="ITL_PAYS">ITL paga pelo resíduo</option>
+        <option value="NO_CHARGE">Sem cobrança</option></select></div>
+      <div class="field"><label>Preço por tonelada (R$)</label><input id="cc-price" inputmode="decimal" placeholder="180"></div>
+      <div class="field full"><label>Observações contratuais</label>
+        <textarea id="cc-terms" placeholder="Janela de coleta, exigências técnicas, documentos"></textarea></div>
+      <div class="field full"><div class="alert warn"><span class="ai">!</span><div>
+        O contrato nasce como <b>rascunho</b>. Ele só vale (e só gera coleta) depois de ativado.</div></div></div>
+    </div>`,
+    footer: `<button class="btn sec" data-close>Cancelar</button>
+      <button class="btn sec" id="cc-save">Salvar rascunho</button>
+      <button class="btn" id="cc-save-activate">Salvar e ativar</button>`,
+    onMount(el, close) {
+      const criar = async (ativar) => {
+        const kg = parseNum(el.querySelector('#cc-kg').value);
+        if (!kg) { toast('Informe o volume mensal.', 'warn'); return; }
+        try {
+          const r = await api('/service-contracts', { method: 'POST', body: {
+            generator_profile_id: el.querySelector('#cc-prof').value,
+            residue_type_id: el.querySelector('#cc-res').value,
+            receiver_unit_id: el.querySelector('#cc-recv').value,
+            monthly_kg: Math.round(kg * 1000),
+            months: Number(el.querySelector('#cc-months').value) || 12,
+            starts_on: el.querySelector('#cc-start').value || null,
+            ends_on: el.querySelector('#cc-end').value || null,
+            direction: el.querySelector('#cc-dir').value,
+            price_per_ton: parseNum(el.querySelector('#cc-price').value),
+            terms: { observacoes: el.querySelector('#cc-terms').value },
+            company_id: serviceCompany() } });
+          if (ativar) {
+            // fluxo do contrato: rascunho -> em aprovação -> ativo (não pula etapa)
+            await api(`/service-contracts/${r.id}/status`, { method: 'POST', body: { status: 'IN_APPROVAL' } });
+            await api(`/service-contracts/${r.id}/status`, { method: 'POST', body: { status: 'ACTIVE' } });
+          }
+          window.ITL.invalidate(); close();
+          toast(ativar ? 'Contrato ' + r.number + ' ativo.' : 'Contrato ' + r.number + ' salvo como rascunho.', 'ok');
+          navigate('services', {}, true);
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+      el.querySelector('#cc-save').onclick = () => criar(false);
+      el.querySelector('#cc-save-activate').onclick = () => criar(true);
+    }
+  });
+}
+
+/* Programar coleta: a "entrada" da originação. */
+async function modalCollection() {
+  const o = await opcoes();
+  const [ct] = await Promise.all([api('/service-contracts?company_id=' + serviceCompany())]);
+  const ativos = (ct.items || []).filter(c => c.status === 'ACTIVE');
+  modal({
+    title: 'Programar coleta',
+    body: ativos.length ? `<div class="fields">
+      <div class="field full"><label>Contrato ativo <span class="req">*</span></label>
+        <select id="cl-ct">${ativos.map(c => `<option value="${esc(c.id)}">${esc(c.number)} · ${esc(c.legal_name)}
+          (${esc(c.tipo || '')})</option>`).join('')}</select></div>
+      <div class="field"><label>Data prevista</label>
+        <input id="cl-date" type="date" value="${hojeLocal()}"></div>
+      <div class="field"><label>Quantidade prevista (t)</label>
+        <input id="cl-kg" inputmode="decimal" placeholder="30"></div>
+      <div class="field"><label>Transportador</label><input id="cl-carrier" placeholder="Nome do transportador"></div>
+      <div class="field"><label>Janela até</label><input id="cl-window" type="date"></div>
+      <div class="field full"><label>Observações</label><input id="cl-notes" placeholder="Acesso, horário permitido, balança"></div>
+    </div>` : `<div class="empty"><b>Nenhum contrato ativo</b>
+      Só contrato ativo gera coleta. Crie e ative um contrato de destinação.</div>`,
+    footer: ativos.length ? `<button class="btn sec" data-close>Cancelar</button>
+      <button class="btn" id="cl-save">Programar coleta</button>` :
+      `<button class="btn sec" data-close>Fechar</button>
+       <button class="btn" id="cl-go">Criar contrato</button>`,
+    onMount(el, close) {
+      const s = el.querySelector('#cl-save');
+      if (s) s.onclick = async () => {
+        try {
+          await api('/collections', { method: 'POST', body: {
+            contract_id: el.querySelector('#cl-ct').value,
+            scheduled_date: el.querySelector('#cl-date').value || null,
+            scheduled_kg: Math.round((parseNum(el.querySelector('#cl-kg').value) || 0) * 1000),
+            carrier: el.querySelector('#cl-carrier').value,
+            window_end: el.querySelector('#cl-window').value || null,
+            notes: el.querySelector('#cl-notes').value } });
+          window.ITL.invalidate(); close(); toast('Coleta programada.', 'ok');
+          navigate('collections', {}, true);
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+      const g = el.querySelector('#cl-go');
+      if (g) g.onclick = () => { close(); modalContract(); };
+    }
+  });
+}
+
 function kpi2(l, v, sub, o) {
   o = o || {};
   return `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val sm">${v}</div>
@@ -293,7 +417,8 @@ registerScreen('tanners', async () => {
   return `<div class="ph"><div><h1>Curtumes</h1>
       <p>${int(r.items.length)} perfil(is) de geração · tipos comerciais A e B</p></div>
     <div class="act">${hasAny(['generator.write']) ?
-      '<button class="btn" id="new-tanner">＋ Novo perfil</button>' : ''}</div></div>
+      '<button class="btn" id="new-tanner">＋ Novo curtume</button>' : ''}
+      ${hasAny(['generator.write']) ? '<button class="btn sec" id="new-profile">＋ Perfil em curtume existente</button>' : ''}</div></div>
   <div class="alert warn mb16"><span class="ai">!</span><div>
     <b>Tipo comercial não é classificação ambiental.</b> A classificação técnica oficial é
     campo separado e exige validação do responsável habilitado da ITL.</div></div>
@@ -313,9 +438,167 @@ registerScreen('tanners', async () => {
 });
 registerScreen('__after_tanners', (view) => {
   const b = view.querySelector('#new-tanner');
-  if (b) b.onclick = () => navigate('clients');
+  if (b) b.onclick = () => modalTanner();
+  const b2 = view.querySelector('#new-profile');
+  if (b2) b2.onclick = () => modalProfile();
   view.querySelectorAll('[data-profile]').forEach(tr => tr.onclick = () => openProfile(tr.dataset.profile));
 });
+
+const OP = { loaded: false, residue_types: [], receiver_units: [], generator_profiles: [],
+             tanners: [], sites: [] };
+async function opcoes() {
+  if (!OP.loaded) {
+    const r = await api('/services/opcoes?company_id=' + serviceCompany());
+    Object.assign(OP, r, { loaded: true });
+  }
+  return OP;
+}
+
+/* Cadastro de um curtume novo: identifica, cria o local e o PERFIL DE GERAÇÃO.
+   Sem o perfil não há originação — foi o que faltava na tela. */
+async function modalTanner() {
+  const o = await opcoes();
+  modal({
+    title: 'Novo curtume',
+    wide: true,
+    body: `<div class="alert info mb12"><span class="ai">i</span><div>
+      O cadastro entra <b>em análise</b> pela Administração de Vendas. Você já pode registrar
+      o perfil de resíduo e trabalhar a originação em paralelo.</div></div>
+    <h4 style="font-size:13px" class="mb8">1. Identificação</h4>
+    <div class="fields">
+      <div class="field full"><label>Razão social <span class="req">*</span></label>
+        <input id="ct-name" placeholder="Ex.: Curtume Vale do Couro Ltda"></div>
+      <div class="field"><label>CNPJ</label><input id="ct-doc" inputmode="numeric" placeholder="00.000.000/0000-00">
+        <small>Duplicidade por CNPJ é bloqueada.</small></div>
+      <div class="field"><label>Município</label><input id="ct-city"></div>
+      <div class="field"><label>UF</label><select id="ct-state">
+        ${['SC','PR','RS','SP','MG','GO'].map(u => `<option>${u}</option>`).join('')}</select></div>
+      <div class="field"><label>Contato / decisor</label><input id="ct-contact" placeholder="Nome e função"></div>
+      <div class="field full"><label>Endereço da unidade geradora</label>
+        <input id="ct-addr" placeholder="Rodovia, km, referência"></div>
+      <div class="field"><label>Latitude</label><input id="ct-lat" inputmode="decimal" placeholder="-27.28"></div>
+      <div class="field"><label>Longitude</label><input id="ct-lng" inputmode="decimal" placeholder="-50.58"></div>
+    </div>
+    <h4 style="font-size:13px;margin-top:18px" class="mb8">2. Perfil de geração</h4>
+    <div class="fields">
+      <div class="field"><label>Tipo comercial <span class="req">*</span></label>
+        <select id="ct-res">${o.residue_types.map(r =>
+          `<option value="${esc(r.id)}">Tipo ${esc(r.commercial_code)} — ${esc(r.description || '')}</option>`).join('')}</select></div>
+      <div class="field"><label>Potencial mensal (t) <span class="req">*</span></label>
+        <input id="ct-pot" inputmode="decimal" placeholder="120"></div>
+      <div class="field"><label>Periodicidade</label><select id="ct-freq">
+        <option>SEMANAL</option><option>QUINZENAL</option><option>MENSAL</option><option>A CONFIRMAR</option></select></div>
+      <div class="field"><label>Qualificação técnica</label><select id="ct-qual">
+        <option value="PENDENTE">Pendente de análise</option><option value="EM_ANALISE">Em análise</option>
+        <option value="APTO">Apto</option></select></div>
+      <div class="field"><label>Destinação atual</label><input id="ct-dest" placeholder="Aterro, outro receptor…"></div>
+      <div class="field"><label>Transportador</label><input id="ct-carrier" placeholder="Quem transporta hoje"></div>
+      <div class="field full"><label>Condição comercial</label>
+        <input id="ct-terms" placeholder="Ex.: gerador paga a destinação por tonelada"></div>
+    </div>`,
+    footer: `<button class="btn sec" data-close>Cancelar</button>
+             <button class="btn sec" id="ct-gps">Usar GPS</button>
+             <button class="btn" id="ct-save">Cadastrar curtume</button>`,
+    onMount(el, close) {
+      el.querySelector('#ct-gps').onclick = () => usarGps(el, '#ct-lat', '#ct-lng');
+      el.querySelector('#ct-save').onclick = async () => {
+        const nome = el.querySelector('#ct-name').value.trim();
+        const pot = parseNum(el.querySelector('#ct-pot').value);
+        if (!nome) { toast('Informe a razão social.', 'warn'); return; }
+        if (!pot) { toast('Informe o potencial mensal — é o que permite a originação.', 'warn'); return; }
+        const btn = el.querySelector('#ct-save');
+        btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Salvando…';
+        try {
+          const novo = await api('/parties', { method: 'POST', body: {
+            legal_name: nome, kind: 'PJ', document: el.querySelector('#ct-doc').value,
+            role_type: 'TANNERY', segment: 'B2C', fiscal_nature: 'PJ',
+            city: el.querySelector('#ct-city').value, state: el.querySelector('#ct-state').value,
+            address_line: el.querySelector('#ct-addr').value,
+            lat: parseNum(el.querySelector('#ct-lat').value),
+            lng: parseNum(el.querySelector('#ct-lng').value),
+            contacts: el.querySelector('#ct-contact').value ?
+              [{ name: el.querySelector('#ct-contact').value, decision_maker: true }] : [],
+            company_id: serviceCompany() } });
+          const det = await api('/parties/' + novo.party_role_id);
+          const site = (det.sites || [])[0];
+          await api('/generator-profiles', { method: 'POST', body: {
+            party_role_id: novo.party_role_id,
+            site_id: site ? site.id : null,
+            residue_type_id: el.querySelector('#ct-res').value,
+            potential_kg_month: Math.round(pot * 1000),
+            frequency: el.querySelector('#ct-freq').value,
+            qualification_status: el.querySelector('#ct-qual').value,
+            current_destination: el.querySelector('#ct-dest').value,
+            carrier: el.querySelector('#ct-carrier').value,
+            commercial_terms: el.querySelector('#ct-terms').value,
+            analyses_required: true } });
+          OP.loaded = false; window.ITL.invalidate();
+          close(); toast('Curtume e perfil de geração cadastrados.', 'ok');
+          navigate('tanners', {}, true);
+        } catch (e) {
+          btn.disabled = false; btn.textContent = 'Cadastrar curtume';
+          toast(e.message, 'bad');
+        }
+      };
+    }
+  });
+}
+
+/* Perfil de geração num curtume que já existe (sem duplicar o cadastro). */
+async function modalProfile() {
+  const o = await opcoes();
+  const sem = o.tanners.filter(t => !o.generator_profiles.some(g => g.party_role_id === t.id));
+  modal({
+    title: 'Perfil de geração',
+    body: sem.length ? `<div class="fields">
+      <div class="field full"><label>Curtume <span class="req">*</span></label>
+        <select id="pf-party">${sem.map(t => `<option value="${esc(t.id)}">${esc(t.legal_name)}</option>`).join('')}</select>
+        <small>${sem.length} curtume(s) sem perfil de resíduo.</small></div>
+      <div class="field"><label>Tipo comercial</label><select id="pf-res">
+        ${o.residue_types.map(r => `<option value="${esc(r.id)}">Tipo ${esc(r.commercial_code)}</option>`).join('')}</select></div>
+      <div class="field"><label>Potencial mensal (t) <span class="req">*</span></label>
+        <input id="pf-pot" inputmode="decimal" placeholder="80"></div>
+      <div class="field"><label>Periodicidade</label><select id="pf-freq">
+        <option>SEMANAL</option><option>QUINZENAL</option><option>MENSAL</option></select></div>
+      <div class="field"><label>Qualificação</label><select id="pf-qual">
+        <option value="PENDENTE">Pendente</option><option value="EM_ANALISE">Em análise</option>
+        <option value="APTO">Apto</option></select></div>
+    </div>` : `<div class="empty"><b>Todos os curtumes já têm perfil</b>
+      Cadastre um curtume novo para criar outro perfil.</div>`,
+    footer: sem.length ? `<button class="btn sec" data-close>Cancelar</button>
+      <button class="btn" id="pf-save">Salvar perfil</button>` : '<button class="btn" data-close>Fechar</button>',
+    onMount(el, close) {
+      const b = el.querySelector('#pf-save');
+      if (!b) return;
+      b.onclick = async () => {
+        const pot = parseNum(el.querySelector('#pf-pot').value);
+        if (!pot) { toast('Informe o potencial mensal.', 'warn'); return; }
+        try {
+          const det = await api('/parties/' + el.querySelector('#pf-party').value);
+          const site = (det.sites || [])[0];
+          await api('/generator-profiles', { method: 'POST', body: {
+            party_role_id: el.querySelector('#pf-party').value, site_id: site ? site.id : null,
+            residue_type_id: el.querySelector('#pf-res').value,
+            potential_kg_month: Math.round(pot * 1000),
+            frequency: el.querySelector('#pf-freq').value,
+            qualification_status: el.querySelector('#pf-qual').value } });
+          OP.loaded = false; window.ITL.invalidate();
+          close(); toast('Perfil de geração criado.', 'ok'); navigate('tanners', {}, true);
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+    }
+  });
+}
+function usarGps(el, selLat, selLng) {
+  if (!navigator.geolocation) { toast('Este aparelho não expõe GPS.', 'warn'); return; }
+  toast('Buscando localização…');
+  navigator.geolocation.getCurrentPosition(
+    pos => { el.querySelector(selLat).value = pos.coords.latitude.toFixed(6);
+             el.querySelector(selLng).value = pos.coords.longitude.toFixed(6);
+             toast('Coordenadas preenchidas.', 'ok'); },
+    () => toast('Sem GPS. Você pode digitar as coordenadas.', 'warn'),
+    { enableHighAccuracy: true, timeout: 12000 });
+}
 async function openProfile(id) {
   const r = await api('/generator-profiles?' + companyQ());
   const g = r.items.find(x => x.id === id);
@@ -363,7 +646,9 @@ registerScreen('collections', async () => {
   const r = await api('/collections?' + q.toString());
   const canReceipt = hasAny(['receipt.write']);
   return `<div class="ph"><div><h1>Coletas e recebimento</h1>
-      <p>Programado × recebido × aceito são medições diferentes, nunca somadas</p></div></div>
+      <p>Programado × recebido × aceito são medições diferentes, nunca somadas</p></div>
+    <div class="act">${hasAny(['contract.propose']) ?
+      '<button class="btn" id="col-new">＋ Programar coleta</button>' : ''}</div></div>
   <div class="card"><div class="tw"><table class="t"><thead><tr>
     <th>Origem / contrato</th><th>Tipo</th><th class="r">Programado</th><th class="r">Recebido</th>
     <th class="r">Aceito</th><th>Situação</th>${canReceipt ? '<th></th>' : ''}</tr></thead>
@@ -382,11 +667,19 @@ registerScreen('collections', async () => {
     A pesagem é registrada pela <b>Operação</b>, não pelo comercial. O aceito nunca pode
     passar do recebido, e a mesma referência de ticket não entra duas vezes.</div></div>` : ''}`;
 });
+/* data de hoje no fuso de Brasília, sem passar por UTC */
+function hojeLocal() {
+  const p = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return p;
+}
 function serviceCompany() {
   const s = S.companies.find(c => c.business_type === 'SERVICE');
   return s ? s.id : S.company.id;
 }
 registerScreen('__after_collections', (view) => {
+  const nb = view.querySelector('#col-new');
+  if (nb) nb.onclick = () => modalCollection();
   view.querySelectorAll('[data-receipt]').forEach(b => b.onclick = () => receiptModal(b.dataset.receipt));
 });
 function receiptModal(id) {

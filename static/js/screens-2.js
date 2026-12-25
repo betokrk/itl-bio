@@ -1,9 +1,7 @@
 /* ITL Bio — simulador de pedido (tela principal de campo). */
 (function () {
 'use strict';
-const { S, api, apiBlob, money, num, int, tons, pct, dateBR, esc, toast, modal,
-        confirmDialog, navigate, registerScreen, hasAny, uuid, isOnline,
-        enqueue } = window.ITL;
+const { S, api, apiBlob, money, num, int, tons, pct, dateBR, esc, toast, modal, confirmDialog, navigate, registerScreen, hasAny, uuid, isOnline, enqueue, parseNum, fmtInput } = window.ITL;
 
 const P = {
   step: 1, items: [], skus: [], clients: [], sites: [], units: [],
@@ -14,20 +12,22 @@ const P = {
 };
 
 registerScreen('order', async (params) => {
-  if (!P.skus.length) {
-    const [sk, cl, co] = await Promise.all([
-      api('/catalog/skus?' + companyQ()), api('/parties?' + companyQ()),
-      api('/companies').catch(() => ({ units: [] })),
-    ]);
-    P.skus = sk.items || [];
-    P.clients = cl.items || [];
-    P.units = (co.units || []).filter(u => u.company_id === S.company.id);
-  }
-  if (params.client) {
-    const c = P.clients.find(x => x.party_role_id === params.client);
-    if (c) await selectClient(c);
+  /* Catálogo e unidades ficam em cache; a CARTEIRA nunca: cliente cadastrado
+     agora precisa aparecer para vender na mesma hora. */
+  const [sk, cl, co] = await Promise.all([
+    P.skus.length ? Promise.resolve({ items: P.skus }) : api('/catalog/skus?' + companyQ()),
+    api('/parties?' + companyQ()),
+    api('/companies').catch(() => ({ units: [] })),
+  ]);
+  P.skus = sk.items || P.skus;
+  P.clients = cl.items || [];
+  P.units = (co.units || []).filter(u => u.company_id === S.company.id);
+  if (params && params.client) {
+    const salvo = P.clients.find(x => x.party_role_id === params.client);
+    if (salvo) P.client = salvo;
   }
   if (!P.client && P.clients.length) await selectClient(P.clients[0]);
+  if (P.client && !P.sites.length) await selectClient(P.client);
   if (!P.items.length) P.items = [newItem()];
   if (!P.dispatch) {
     const fab = P.units.find(u => u.kind === 'DISPATCH');
@@ -119,6 +119,11 @@ function stepClient(st) {
           <small>A entrega pode ser em outra propriedade.</small>
         </div>
       </div>
+      ${(!P.sites || !P.sites.length) ? `<div class="alert warn mt12" id="sem-local">
+        <span class="ai">!</span><div><b>Este cliente ainda não tem endereço.</b>
+        Você pode simular, mas o frete fica pendente até cadastrar o local de entrega.
+        <button class="btn xs sec mt8" type="button" id="criar-local">＋ Cadastrar endereço agora</button>
+        </div></div>` : ''}
       <div id="client-status" class="mt12"></div>
       <div class="row-inline mt12">
         ${hasAny(['party.write.draft', 'party.write.all']) ?
@@ -164,19 +169,6 @@ function itemRow(it, i) {
       <div class="qty-hint" id="ref-${i}">${sku && sku.price_per_ton ? 'tabela ' + money(sku.price_per_ton) : 'sem preço de tabela'}</div></div>
     <button class="x it-del" data-idx="${i}" type="button" aria-label="Remover item">×</button>
   </div>`;
-}
-function fmtInput(v) {
-  if (v === null || v === undefined || v === '') return '';
-  const n = Number(String(v).replace(',', '.'));
-  if (!isFinite(n)) return '';
-  return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-function parseNum(v) {
-  if (v === null || v === undefined) return null;
-  const s = String(v).trim().replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
-  if (!s) return null;
-  const n = Number(s);
-  return isFinite(n) ? n : null;
 }
 
 /* ------------------------------------------------------------- passo 3 */
@@ -326,8 +318,17 @@ registerScreen('__after_order', (view) => {
     } catch (e) {
       P.sim = null;
       const box = q('#client-status');
+      const amigavel = {
+        SEM_PRECO_ELEGIVEL: 'Não existe preço publicado para este produto no seu escopo. '
+          + 'A administração precisa publicar a tabela.',
+        PESO_NAO_CONFIRMADO: 'Este big bag ainda não tem peso confirmado pela ITL — não pode ser vendido.',
+        PESO_NAO_CONFIGURADO: 'O peso desta embalagem não está configurado.',
+        MINIMO_NAO_ATINGIDO: e.message, MULTIPLO_INVALIDO: e.message,
+        QTD_OBRIGATORIA: 'Informe a quantidade de embalagens.',
+      }[e.code];
       if (box) box.innerHTML = `<div class="alert bad"><span class="ai">×</span><div>
-        <b>${esc(e.message)}</b>${e.details ? '<br><span class="small">' + esc(JSON.stringify(e.details)) + '</span>' : ''}
+        <b>${esc(amigavel || e.message)}</b>
+        ${!amigavel && e.details ? '<br><span class="small">' + esc(JSON.stringify(e.details)).slice(0, 200) + '</span>' : ''}
         </div></div>`;
       renderSummary();
     }
@@ -354,6 +355,7 @@ registerScreen('__after_order', (view) => {
   on('#o-notes', 'input', (ev) => { P.notes = ev.target.value; });
   on('#add-item', 'click', () => { P.items.push(newItem()); rerenderItems(); runSim(); });
   on('#add-site', 'click', addSiteModal);
+  on('#criar-local', 'click', addSiteModal);
   view.querySelectorAll('[data-act="new-client"]').forEach(b => b.onclick = () => {
     const m = window.ITL.openClientModal; navigate('clients'); setTimeout(() => {
       const nb = document.querySelector('[data-act="new-client"]'); if (nb) nb.click();
@@ -637,6 +639,8 @@ registerScreen('__after_order', (view) => {
               lng: parseNum(el.querySelector('#st-lng').value),
               purpose: 'DELIVERY', geo_source: 'GPS_APARELHO', consent: true } });
             const d = await api('/parties/' + P.client.party_role_id);
+            const cl = await api('/parties?' + companyQ());
+            P.clients = cl.items || P.clients;
             P.sites = d.sites || []; P.detail = d;
             P.delivery = r.site_id;
             close(); toast('Endereço salvo.', 'ok');
