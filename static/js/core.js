@@ -742,6 +742,6 @@ global.ITL = {
   uuid, debounce, toast, modal, confirmDialog, navigate, registerScreen, cached, invalidate,
   isOnline, enqueue, syncNow, refreshQueue, qAll, qDel, qPut, kvGet, kvSet, boot,
   renderShell, renderLogin, changePassword, updatePendingBadge, closeAllModals, hasAny,
-  deviceId, NAV, MOBILE_NAV,
+  deviceId, NAV, MOBILE_NAV, SCREENS,
 };
 })(window);

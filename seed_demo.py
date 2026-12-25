@@ -143,14 +143,17 @@ def seed_demo_data(force: bool = False) -> dict:
         probs = {"PROSPECT": "0.1", "QUALIFICATION": "0.3", "PROPOSAL": "0.5",
                  "NEGOTIATION": "0.75", "WON": "1"}
         for i, c in enumerate(clients):
+            st = stages[i % len(stages)]
+            perdida = (i == len(clients) - 1)
             oid = new_id()
-            st = stages[min(i, len(stages) - 1)]
             conn.execute("INSERT INTO opportunities(id,company_id,party_role_id,owner_user_id,title,stage,"
-                         "probability,amount,estimated_kg,expected_close,status,created_at,updated_at) "
-                         "VALUES(?,?,?,?,?,?,?,?,?,?,'OPEN',?,?)",
-                         (oid, INDUSTRIAL, c["role_id"], rc, f"Venda {c['name']}", st, probs[st],
-                          str(18000 + i * 9000), str(10000 + i * 4000),
-                          (date.today() + timedelta(days=10 + i * 5)).isoformat(), now, now))
+                         "probability,amount,estimated_kg,expected_close,loss_reason,status,created_at,updated_at) "
+                         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (oid, INDUSTRIAL, c["role_id"], rc, f"Venda {c['name']}", "LOST" if perdida else st,
+                          probs[st], str(18000 + i * 9000), str(10000 + i * 4000),
+                          (date.today() + timedelta(days=10 + i * 5)).isoformat(),
+                          "Preço do concorrente" if perdida else None,
+                          "LOST" if perdida else "OPEN", now, now))
         for i, t in enumerate(tanners):
             oid = new_id()
             conn.execute("INSERT INTO opportunities(id,company_id,party_role_id,owner_user_id,title,stage,"
@@ -230,6 +233,27 @@ def seed_demo_data(force: bool = False) -> dict:
 
         # ------------------------------------------------------------- visitas
         goals = ["Prospecção", "Diagnóstico", "Negociação", "Pós-venda"]
+        coord = users["coord@itlbio.com.br"]["id"]
+        diretor = users["roberto@itlbio.com.br"]["id"]
+        # visitas da diretoria e da coordenação, para nenhuma visão nascer vazia
+        for owner, off in ((diretor, 0), (coord, 2)):
+            for i, c in enumerate(clients[2:6]):
+                vid = new_id()
+                sched = (date.today() + timedelta(days=i * 3 + 1 - off)).isoformat() + "T09:30:00+00:00"
+                conn.execute(
+                    "INSERT INTO visits(id,company_id,party_role_id,site_id,owner_user_id,kind,goal,"
+                    "scheduled_at,started_at,ended_at,participants,findings_json,result,next_action,"
+                    "next_action_due,next_action_owner,location_unavailable_reason,status,"
+                    "created_at,updated_at) VALUES(?,?,?,?,?,'PRESENCIAL',?,?,?,?,?,?,?,?,?,?,?,'DONE',?,?)",
+                    (vid, INDUSTRIAL, c["role_id"], c["site_id"], owner,
+                     ["Acompanhamento","Negociação","Prospecção","Pós-venda"][i % 4],
+                     sched, sched if off else None, sched if not off else None,
+                     "Diretor da cooperativa, agrônomo",
+                     json.dumps({"cultura": "soja", "demanda_t": 120 + i * 30,
+                                 "concorrente": "concorrente demo"}, ensure_ascii=False),
+                     ["Avançou", "Avançou", "Retorno necessário", "Sem avanço"][i % 4],
+                     "Revisar condição comercial", (date.today() + timedelta(days=4 + i)).isoformat(),
+                     "Weslei (RC)", "GPS não capturado", now, now))
         for i, c in enumerate(clients[:5]):
             vid = new_id()
             sched = (date.today() - timedelta(days=i * 4)).isoformat() + "T13:00:00+00:00"

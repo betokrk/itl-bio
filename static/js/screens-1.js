@@ -6,6 +6,10 @@ const { S, api, money, num, int, tons, pct, dateBR, dateTimeBR, relTime, esc, to
         enqueue, hasAny } = window.ITL;
 
 const companyQuery = () => 'company_id=' + encodeURIComponent(S.company ? S.company.id : '');
+function serviceCompanyId() {
+  const s = S.companies.find(c => c.business_type === 'SERVICE');
+  return s ? s.id : (S.company ? S.company.id : '');
+}
 const isInd = () => S.company && S.company.business_type === 'INDUSTRIAL';
 
 function kpi(label, value, sub, opts) {
@@ -50,7 +54,8 @@ registerScreen('home', async () => {
     isInd() || hasAny(['dashboard.director', 'dashboard.integrated', 'dashboard.admin'])
       ? api('/dashboard/industrial?' + companyQuery()).catch(() => null) : Promise.resolve(null),
     hasAny(['dashboard.originador', 'dashboard.director.service', 'dashboard.integrated'])
-      ? api('/services/dashboard?' + companyQuery()).catch(() => null) : Promise.resolve(null),
+      ? api('/services/dashboard?company_id=' + encodeURIComponent(serviceCompanyId()))
+          .catch(() => null) : Promise.resolve(null),
   ]);
   const todo = await api('/notifications').catch(() => ({ items: [] }));
   const unread = (todo.items || []).filter(n => !n.read_at);
@@ -66,6 +71,12 @@ registerScreen('home', async () => {
       ${hasAny(['order.create']) ? '<button class="btn" data-go="order">＋ Novo pedido</button>' : ''}
       ${hasAny(['visit.write']) ? '<button class="btn sec" data-go="visits">Registrar visita</button>' : ''}
     </div></div>`;
+  if (S.companies.length > 1) {
+    html += `<div class="row-inline mb16">${S.companies.map(c =>
+      `<button class="btn ${c.id === (S.company || {}).id ? '' : 'sec'} sm" data-switch="${esc(c.id)}">
+        ${esc(c.trade_name)}</button>`).join('')}
+      <span class="small muted">troca a empresa em foco</span></div>`;
+  }
 
   if (unread.length) {
     html += `<div class="card mb16"><div class="card-h"><h3>Para você resolver</h3>
@@ -172,6 +183,12 @@ registerScreen('home', async () => {
 });
 
 registerScreen('__after_home', (view) => {
+  view.querySelectorAll('[data-switch]').forEach(b => b.onclick = async () => {
+    S.company = S.companies.find(c => c.id === b.dataset.switch);
+    await window.ITL.kvSet('company', S.company.id);
+    window.ITL.invalidate();
+    window.ITL.navigate('home', {}, true);
+  });
   view.querySelectorAll('[data-open-order]').forEach(b => b.onclick = () =>
     openOrderModal(b.dataset.openOrder));
   view.querySelectorAll('[data-open-client]').forEach(b => b.onclick = () =>

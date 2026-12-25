@@ -77,12 +77,17 @@ def industrial_dashboard():
         targets = [dict(r) for r in conn.execute(
             "SELECT metric, scope_type, scope_value, value, unit FROM targets WHERE company_id=? "
             "AND period=? AND version=1", (company, period))]
+        allowed_c = p.allowed_user_ids()
+        cfilter, cparams = "", []
+        if allowed_c is not None:
+            cfilter = f" AND ca.rc_user_id IN ({','.join('?' * len(allowed_c))})"
+            cparams = list(allowed_c)
         comm = conn.execute(
             "SELECT coalesce(SUM(CAST(ca.amount AS REAL)),0) v FROM commission_accruals ca "
-            "WHERE ca.rc_user_id=? AND ca.state IN ('ESTIMATED','ELIGIBLE')", (p.user_id,)).fetchone()["v"]
+            "WHERE ca.state IN ('ESTIMATED','ELIGIBLE')" + cfilter, cparams).fetchone()["v"]
         comm_paid = conn.execute(
             "SELECT coalesce(SUM(CAST(ca.amount AS REAL)),0) v FROM commission_accruals ca "
-            "WHERE ca.rc_user_id=? AND ca.state IN ('ACCRUED','PAID')", (p.user_id,)).fetchone()["v"]
+            "WHERE ca.state IN ('ACCRUED','PAID')" + cfilter, cparams).fetchone()["v"]
         top = [dict(r) for r in conn.execute(
             f"SELECT u.name, coalesce(SUM(CAST(r.grand_total AS REAL)),0) v, COUNT(*) n "
             f"FROM sales_orders so JOIN users u ON u.id=so.rc_user_id "
@@ -93,6 +98,19 @@ def industrial_dashboard():
         actions = [dict(r) for r in conn.execute(
             "SELECT n.* FROM notifications n WHERE n.user_id=? AND n.read_at IS NULL "
             "ORDER BY n.created_at DESC LIMIT 8", (p.user_id,))]
+        if not actions:
+            # sem notificação: mostra o que realmente precisa de decisão no escopo
+            for o in conn.execute(
+                    "SELECT so.id, so.number, so.status, pt.legal_name, r.grand_total "
+                    "FROM sales_orders so JOIN party_roles pr ON pr.id=so.party_role_id "
+                    "JOIN parties pt ON pt.id=pr.party_id "
+                    "LEFT JOIN order_revisions r ON r.order_id=so.id AND r.revision=so.current_revision "
+                    "WHERE so.company_id=? AND so.status IN ('IN_APPROVAL','AWAITING_ADMIN',"
+                    "'PENDING_GATES') ORDER BY so.updated_at DESC LIMIT 5", (company,)):
+                actions.append({"title": "Pedido " + o["number"] + " aguardando decisão",
+                                "body": o["legal_name"] + " · " + str(o["grand_total"]),
+                                "ref_entity": "sales_order", "ref_id": o["id"],
+                                "created_at": utcnow(), "kind": "PENDENCIA"})
         tgt_rev = next((float(t["value"]) for t in targets if t["metric"] in ("REVENUE", "REVENUE_BRL")), None)
         tgt_kg = next((float(t["value"]) for t in targets if t["metric"] in ("VOLUME", "VOLUME_KG")), None)
     finally:

@@ -21,19 +21,7 @@ sys.path.insert(0, BASE)
 
 @pytest.fixture(scope="session")
 def app_client():
-    db = os.path.join(tempfile.mkdtemp(), "t.db")
-    os.environ["ITL_DB"] = db
-    os.environ["ITL_AMBIENTE"] = "DEMO"
-    for m in list(sys.modules):
-        if m in ("app", "db", "auth", "engines", "orders", "seed", "seed_demo", "guard",
-                 "routes_auth", "routes_customers", "routes_catalog", "routes_orders",
-                 "routes_field", "routes_services", "routes_dashboard", "routes_admin",
-                 "routes_sync"):
-            del sys.modules[m]
-    import seed
-    import seed_demo
-    seed.seed_all(force=True)
-    seed_demo.seed_demo_data(force=True)
+    """Banco e seed vêm do conftest (um por arquivo de teste)."""
     import app as appmod
     application = appmod.create_app()
     application.testing = True
@@ -676,10 +664,13 @@ def test_e43_usuario_desativado_perde_sessao(app_client, tokens):
 
 # --------------------------------------------------------------------- extra
 def test_login_rate_limit_e_senha(app_client):
+    """Usa um e-mail inexistente: o bloqueio é por e-mail e não pode contaminar
+    a sessão dos outros testes (foi o que aconteceu com o rc)."""
     c = app_client
+    alvo = "rate-limit@teste.invalid"
     for _ in range(11):
-        r = c.post("/api/v1/login", json={"email": "rc@itlbio.com.br", "password": "errada"})
-    assert r.status_code == 429
+        r = c.post("/api/v1/login", json={"email": alvo, "password": "errada"})
+    assert r.status_code == 429, r.get_json()
     assert r.get_json()["error"]["code"] == "RATE_LIMITED"
 
 

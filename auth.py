@@ -71,10 +71,11 @@ PERMS = {
     },
     "DIRETOR_INDUSTRIAL": {
         "party.read.all", "visit.read.all", "opportunity.read.all", "order.read.all",
+        "order.create", "order.edit.draft", "quote.simulate",
         "order.approve.exception", "order.approve.review", "commission.read.all",
-        "catalog.read", "dashboard.director", "report.read.all", "target.read.all",
-        "target.write", "authority.read", "dashboard.integrated.if_granted",
-        "price.read", "sync.use",
+        "catalog.read", "sku.read", "proposal.render", "dashboard.director",
+        "report.read.all", "target.read.all", "target.write", "authority.read",
+        "dashboard.integrated.if_granted", "price.read", "sync.use", "visit.write",
     },
     "DIRETOR_SERVICOS": {
         "party.read.all.service", "visit.read.all.service", "generator.read.all",
@@ -85,6 +86,7 @@ PERMS = {
     "ADMIN_VENDAS": {
         "party.read.all", "party.write.all", "customer_approval.decide",
         "customer_approval.read.all", "order.read.all", "order.release",
+        "order.create", "order.edit.draft", "quote.simulate", "proposal.render", "sku.read",
         "order.approve.review", "credit.read", "credit.decide",
         "catalog.read", "dashboard.admin", "report.read.all", "sync.use",
         "price.read", "audit.read.scope",
@@ -107,8 +109,11 @@ PERMS = {
         "sync.use", "integration.health",
     },
     "DIRETORIA_GERAL": {
-        "dashboard.integrated", "party.read.all", "order.read.all",
-        "report.read.all", "audit.read.scope", "target.read.all", "sync.use",
+        "dashboard.integrated", "party.read.all", "order.read.all", "order.create",
+        "order.edit.draft", "quote.simulate", "proposal.render", "catalog.read", "sku.read",
+        "report.read.all", "audit.read.scope", "target.read.all", "target.read.all",
+        "dashboard.director", "visit.read.all", "opportunity.read.all", "sync.use",
+        "commission.read.all", "price.read", "visit.write",
     },
 }
 

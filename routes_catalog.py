@@ -55,7 +55,7 @@ def skus():
 
 # ------------------------------------------------------------------ tabelas
 @bp.get("/price-tables")
-@auth_required("price.read", "catalog.write", "price.write")
+@auth_required("price.read", "catalog.read", "catalog.write", "price.write")
 def price_tables():
     company = request.args.get("company_id") or g.principal.primary_company()
     conn = get_conn()
@@ -74,7 +74,7 @@ def price_tables():
 
 
 @bp.get("/price-tables/<table_id>")
-@auth_required("price.read", "catalog.write", "price.write")
+@auth_required("price.read", "catalog.read", "catalog.write", "price.write")
 def price_table_detail(table_id):
     conn = get_conn()
     try:
@@ -288,7 +288,7 @@ def _policy_table(kind: str) -> str:
 
 
 @bp.get("/policies/<kind>")
-@auth_required("price.read", "param.manage", "authority.read", "auditoria" if False else "price.read")
+@auth_required("price.read", "catalog.read", "param.manage", "authority.read", "quote.simulate")
 def list_policies(kind):
     if kind not in ("payment", "authority", "commission", "freight", "fiscal"):
         raise RuleError("TIPO_INVALIDO", "Tipo de política inválido.")
