@@ -62,7 +62,10 @@ function esc(s) {
                                               '"': '&quot;', "'": '&#39;' }[c]));
 }
 function initials(n) {
-  return String(n || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase();
+  const parts = String(n || '?').replace(/[()\[\].,-]/g, ' ').trim().split(/\s+/)
+    .filter(x => /[A-Za-zÀ-ÿ]/.test(x));
+  const two = parts.length > 1 ? [parts[0], parts[parts.length - 1]] : parts.slice(0, 1);
+  return (two.map(x => x[0] || '').join('') || 'IT').toUpperCase();
 }
 function uuid() {
   if (crypto.randomUUID) return crypto.randomUUID();
