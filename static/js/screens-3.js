@@ -8,6 +8,9 @@ function kpi(label, value, sub) {
 }
 
 const companyQ = () => 'company_id=' + encodeURIComponent(S.company.id);
+/* Telas de SERVIÇOS não usam a empresa em foco: um diretor com a Industrial
+   selecionada via "0 curtumes" e concluía que não havia dado. */
+const serviceQ = () => 'company_id=' + encodeURIComponent(serviceCompany());
 
 /* ============================================================= CATÁLOGO */
 registerScreen('catalog', async (p) => {
@@ -219,7 +222,7 @@ MIC-S25;1960,00"></textarea></div>
 
 /* ============================================================== SERVIÇOS */
 registerScreen('services', async () => {
-  const d = await api('/services/dashboard?' + companyQ());
+  const d = await api('/services/dashboard?' + serviceQ());
   const k = d.kpis;
   return `<div class="ph"><div><h1>Originação</h1>
       <p>${esc(d.period)} · captação de resíduos nos estados de atuação</p></div>
@@ -411,7 +414,7 @@ function collectChip(s) {
 
 /* ============================================================== CURTUMES */
 registerScreen('tanners', async () => {
-  const r = await api('/generator-profiles?' + companyQ());
+  const r = await api('/generator-profiles?' + serviceQ());
   const q = { APTO: ['ok', 'Apto'], EM_ANALISE: ['info', 'Em análise'],
               PENDENTE: ['warn', 'Pendente'], BLOQUEADO: ['bad', 'Bloqueado'] };
   return `<div class="ph"><div><h1>Curtumes</h1>
@@ -600,7 +603,7 @@ function usarGps(el, selLat, selLng) {
     { enableHighAccuracy: true, timeout: 12000 });
 }
 async function openProfile(id) {
-  const r = await api('/generator-profiles?' + companyQ());
+  const r = await api('/generator-profiles?' + serviceQ());
   const g = r.items.find(x => x.id === id);
   if (!g) return;
   const canWrite = hasAny(['generator.write']);
@@ -642,8 +645,7 @@ async function openProfile(id) {
 
 /* ============================================================== COLETAS */
 registerScreen('collections', async () => {
-  const q = new URLSearchParams({ company_id: serviceCompany() });
-  const r = await api('/collections?' + q.toString());
+  const r = await api('/collections?' + serviceQ());
   const canReceipt = hasAny(['receipt.write']);
   return `<div class="ph"><div><h1>Coletas e recebimento</h1>
       <p>Programado × recebido × aceito são medições diferentes, nunca somadas</p></div>
@@ -723,9 +725,13 @@ function receiptModal(id) {
 
 /* ================================================================ VISITAS */
 registerScreen('visits', async () => {
-  const q = new URLSearchParams({ company_id: S.company.id });
-  const [r, ag] = await Promise.all([api('/visits?' + q.toString()),
-                                     api('/agenda?' + q.toString()).catch(() => ({ items: [] }))]);
+  const [r, ag0] = await Promise.all([api('/visits?' + companyQ()),
+                                      api('/agenda?' + companyQ()).catch(() => ({ items: [] }))]);
+  let ag = ag0;
+  if (!(ag.items || []).length) {
+    // perfil de Serviços com a Industrial em foco: busca também na de Serviços
+    ag = await api('/agenda?' + serviceQ()).catch(() => ag0);
+  }
   const overdue = r.overdue || [];
   return `<div class="ph"><div><h1>Visitas</h1>
       <p>${int(r.items.length)} registro(s) · ${overdue.length} follow-up(s) vencido(s)</p></div>

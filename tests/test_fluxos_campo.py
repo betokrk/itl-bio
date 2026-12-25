@@ -167,3 +167,33 @@ def test_pedido_com_cliente_novo_sem_endereco_nao_quebra(client):
     d = sim.get_json()
     assert float(d["totals"]["grand_total"]) > 0
     assert "CUSTOMER" in d["blocking_gates"], "cadastro pendente precisa bloquear a venda"
+
+
+def test_telas_de_servico_nao_dependem_da_empresa_em_foco(client):
+    """
+    Perfil que vê as duas empresas: com a INDUSTRIAL em foco, as rotas de
+    Serviços precisam continuar devolvendo dado (a tela usa serviceQ()).
+    Sem isso o diretor via "0 curtumes" e achava que não havia cadastro.
+    """
+    h = tok(client, "roberto@itlbio.com.br")
+    # a tela manda explicitamente a empresa de Serviços
+    p = client.get(f"/api/v1/generator-profiles?company_id={SV}", headers=h)
+    assert p.status_code == 200, p.get_json()
+    assert len(p.get_json()["items"]) > 0
+    d = client.get(f"/api/v1/services/dashboard?company_id={SV}", headers=h)
+    assert d.status_code == 200
+    assert d.get_json()["kpis"]["tanners"] > 0
+    # e a empresa errada NÃO pode devolver os mesmos perfis (prova do recorte)
+    errado = client.get(f"/api/v1/generator-profiles?company_id={IN}", headers=h)
+    assert errado.status_code in (200, 403)
+    if errado.status_code == 200:
+        assert errado.get_json()["items"] == [], "perfil de curtume não existe na Industrial"
+
+
+def test_origemador_ve_os_proprios_curtumes(client):
+    h = tok(client, "originador@itlbio.com.br")
+    r = client.get(f"/api/v1/generator-profiles?company_id={SV}", headers=h).get_json()
+    assert len(r["items"]) >= 6
+    o = client.get(f"/api/v1/services/opcoes?company_id={SV}", headers=h).get_json()
+    assert len(o["generator_profiles"]) >= 6
+    assert o["receiver_units"], "precisa de unidade receptora para o contrato"
