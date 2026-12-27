@@ -190,7 +190,6 @@ def create_app() -> Flask:
         try:
             conn = get_conn()
             conn.execute("SELECT 1").fetchone()
-            conn.close()
             import sqlite3 as _s
             info = {"ok": True, "at": utcnow(),
                     "ambiente": os.environ.get("ITL_AMBIENTE", "DEMO"),
@@ -209,6 +208,8 @@ def create_app() -> Flask:
                     "AND (invoice_number IS NULL OR invoice_number='')").fetchone()["c"]
             except Exception as e:
                 info["erro_schema"] = str(e)
+            finally:
+                conn.close()
             return jsonify(info)
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)}), 503
