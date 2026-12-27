@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from flask import Flask, g, jsonify, request, send_from_directory, session
 
 import auth as A
-from db import get_conn, init_db, utcnow
+from db import get_conn, init_db, utcnow, _corrigir_dados, tx
 from engines import RuleError
 
 BASE = os.path.dirname(os.path.abspath(__file__))
