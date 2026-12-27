@@ -13,7 +13,8 @@ import sqlite3
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
+
 
 DB_PATH = os.environ.get("ITL_DB", os.path.join(os.path.dirname(__file__), "dados", "itl.db"))
 SCHEMA_VERSION = 12
@@ -30,19 +31,45 @@ def new_id() -> str:
     return str(uuid.uuid4())
 
 
-def money(v) -> Decimal:
-    """Converte para Decimal com 2 casas, arredondamento HALF_UP."""
-    if isinstance(v, Decimal):
-        return v.quantize(CENT, rounding=ROUND_HALF_UP)
-    return Decimal(str(v or 0)).quantize(CENT, rounding=ROUND_HALF_UP)
+class ValorInvalido(Exception):
+    """Valor que não converte em número (texto, infinito, NaN). A camada HTTP
+    transforma em 422 com o nome do campo — nunca em 500 opaco."""
+
+    def __init__(self, campo: str, valor=None):
+        self.campo = campo
+        self.valor = valor
+        super().__init__(f"O campo {campo} precisa ser um número.")
 
 
 def dec(v, places="0.000001") -> Decimal:
-    return Decimal(str(v or 0)).quantize(Decimal(places), rounding=ROUND_HALF_UP)
+    return _decimal(v, places)
 
 
 def qkg(v) -> Decimal:
-    return Decimal(str(v or 0)).quantize(KG, rounding=ROUND_HALF_UP)
+    return _decimal(v, KG, "quantidade")
+
+
+def money(v, campo="valor") -> Decimal:
+    """Converte para Decimal com 2 casas, HALF_UP, recusando lixo."""
+    return _decimal(v, CENT, campo)
+
+
+def _decimal(v, places, campo="valor"):
+    """Converte para Decimal recusando lixo com mensagem de negócio.
+
+    Texto onde se espera número virava `decimal.InvalidOperation` e o usuário
+    recebia "erro interno" — sem saber qual campo corrigir.
+    """
+    if v is None or v == "":
+        return Decimal(0).quantize(Decimal(str(places)), rounding=ROUND_HALF_UP)
+    try:
+        d = Decimal(str(v).strip().replace(".", "").replace(",", ".")
+                    if isinstance(v, str) and "," in str(v) else str(v))
+    except (InvalidOperation, ValueError):
+        raise ValorInvalido(campo, v)
+    if not d.is_finite():
+        raise ValorInvalido(campo, v)
+    return d.quantize(Decimal(str(places)), rounding=ROUND_HALF_UP)
 
 
 def s(v) -> str | None:
@@ -979,7 +1006,31 @@ CREATE TABLE IF NOT EXISTS parametros (
 # não altera tabela existente, então base em produção precisa disto no boot.
 COLUNAS_NOVAS = [
     ("commission_rules", "max_payment_days", "INTEGER"),
+    # faturamento: a nota tem de viver no PEDIDO, não só no evento de trilha
+    ("sales_orders", "invoice_number", "TEXT"),
+    ("sales_orders", "invoiced_at", "TEXT"),
 ]
+
+# Correções de dados que o boot aplica uma vez (idempotentes).
+# SKU vendável sem peso não deveria existir: ele quebra a venda no meio.
+DADOS_CORRIGIDOS = [
+    ("sku sem peso desativado",
+     "UPDATE skus SET active=0 WHERE active=1 AND (kg_per_pack IS NULL OR kg_per_pack='' "
+     "OR CAST(kg_per_pack AS REAL)<=0)"),
+    # pedido faturado sem a nota gravada: o número está na trilha de eventos
+    ("nota fiscal resgatada do evento",
+     "UPDATE sales_orders SET invoice_number=("
+     "  SELECT json_extract(e.payload_json,'$.nota') FROM order_events e "
+     "  WHERE e.order_id=sales_orders.id AND e.type='INVOICED' "
+     "    AND json_extract(e.payload_json,'$.nota') IS NOT NULL "
+     "  ORDER BY e.at DESC LIMIT 1) "
+     "WHERE status='INVOICED' AND (invoice_number IS NULL OR invoice_number='')"),
+]
+
+
+def _corrigir_dados(conn) -> None:
+    for nome, sql in DADOS_CORRIGIDOS:
+        conn.execute(sql)
 
 
 def _migrar_colunas(conn) -> None:
@@ -997,6 +1048,7 @@ def init_db(seed: bool = False) -> None:
     try:
         conn.executescript(SCHEMA)
         _migrar_colunas(conn)
+        _corrigir_dados(conn)
         cur = conn.execute("SELECT value FROM schema_meta WHERE key='version'")
         row = cur.fetchone()
         if not row:

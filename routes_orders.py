@@ -601,11 +601,17 @@ def invoice_order(order_id):
         if pendentes:
             raise RuleError("GATES_PENDENTES",
                             "Há gate pendente: " + ", ".join(pendentes) + ".", status=409)
-        nf = (b.get("invoice_number") or "").strip()
+        nf = str(b.get("invoice_number") or "").strip()
         if not nf:
             raise RuleError("NOTA_OBRIGATORIA", "Informe o número da nota fiscal.")
-        conn.execute("UPDATE sales_orders SET status='INVOICED', updated_at=? WHERE id=?",
-                     (utcnow(), order_id))
+        ja = conn.execute("SELECT number FROM sales_orders WHERE invoice_number=? AND id<>?",
+                          (nf, order_id)).fetchone()
+        if ja:
+            raise RuleError("NOTA_DUPLICADA",
+                            f"A nota {nf} já foi usada no pedido {ja['number']}.", status=409)
+        conn.execute("UPDATE sales_orders SET status='INVOICED', invoice_number=?, "
+                     "invoiced_at=?, updated_at=? WHERE id=?",
+                     (nf, utcnow(), utcnow(), order_id))
         # APURA a comissão do pedido aprovado
         apuradas = 0
         for ca in conn.execute(

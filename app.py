@@ -100,6 +100,66 @@ def create_app() -> Flask:
             return jsonify({"error": {"code": "NAO_ENCONTRADO", "message": "Rota inexistente."}}), 404
         return send_from_directory(app.template_folder, "index.html")
 
+    from db import ValorInvalido
+
+    @app.errorhandler(ValorInvalido)
+    def _valor_negocio(e: ValorInvalido):
+        return jsonify({"error": {"code": "VALOR_INVALIDO",
+                                  "message": str(e),
+                                  "details": {"campo": e.campo}}}), 422
+
+    @app.errorhandler(KeyError)
+    def _campo_faltando(e: KeyError):
+        """Campo obrigatório ausente é pedido inválido, não pane."""
+        campo = str(e).strip("'\"")
+        return jsonify({"error": {"code": "CAMPO_OBRIGATORIO",
+                                  "message": f"Falta o campo obrigatório: {campo}.",
+                                  "details": {"campo": campo}}}), 422
+
+    @app.errorhandler(ValueError)
+    def _valor_invalido(e: ValueError):
+        """Valor que não converte (texto onde se espera número) é culpa do PEDIDO,
+        não do servidor: devolve 422 dizendo qual campo, em vez de 500 opaco."""
+        msg = str(e)
+        campo = ""
+        import re as _re
+        m = _re.search(r"'([^']+)'", msg)
+        if m:
+            campo = " (campo: " + m.group(1) + ")"
+        return jsonify({"error": {"code": "VALOR_INVALIDO",
+                                  "message": "Valor inválido" + campo + ". Verifique o que foi informado.",
+                                  "details": {"tecnico": msg}}}), 422
+
+    @app.errorhandler(TypeError)
+    def _tipo_invalido(e: TypeError):
+        """Argumento com o tipo errado (lista onde se espera texto, etc.)."""
+        return jsonify({"error": {"code": "TIPO_INVALIDO",
+                                  "message": "Um campo veio com o tipo errado. Verifique o formulário.",
+                                  "details": {"tecnico": str(e)}}}), 422
+
+    import sqlite3 as _sq
+    @app.errorhandler(_sq.IntegrityError)
+    def _integridade(e):
+        """Viola chave única ou referência: é regra de negócio, não pane."""
+        txt = str(e)
+        if "UNIQUE" in txt:
+            msg = "Já existe um registro com este dado (duplicidade)."
+            code = "DUPLICADO"
+        elif "FOREIGN KEY" in txt:
+            msg = "O registro referenciado não existe."
+            code = "REFERENCIA_INVALIDA"
+        elif "CHECK" in txt:
+            msg = "Valor fora do permitido para este campo."
+            code = "VALOR_FORA_DA_FAIXA"
+        elif "NOT NULL" in txt:
+            msg = "Um campo obrigatório ficou vazio."
+            code = "CAMPO_OBRIGATORIO"
+        else:
+            msg = "O registro viola uma regra de integridade."
+            code = "INTEGRIDADE"
+        return jsonify({"error": {"code": code, "message": msg,
+                                  "details": {"tecnico": txt}}}), 422
+
     @app.errorhandler(500)
     def _ise(e):
         return jsonify({"error": {"code": "ERRO_INTERNO",

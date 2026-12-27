@@ -339,6 +339,16 @@ def simulate():
         prazos = b.get("payment_days_list")
         if prazos is None:
             prazos = [b.get("payment_days", 0)]
+
+        def _num(v, campo):
+            try:
+                return float(v or 0)
+            except (TypeError, ValueError):
+                raise RuleError("VALOR_INVALIDO", f"O campo {campo} precisa ser numérico.")
+
+        kg = _num(b.get("kg"), "quantidade")
+        cenarios = [_num(x, "desconto") for x in (cenarios or [])]
+        prazos = [_num(x, "prazo") for x in (prazos or [])]
         for d in cenarios:
           for pr in prazos:
             ctx = {"sku_id": sku["id"], "presentation": sku["sales_unit"],
@@ -354,7 +364,6 @@ def simulate():
                     "WHERE ptb.company_id=? AND ptb.status='PUBLISHED' AND pr.sku_id=? "
                     "AND pr.active=1 ORDER BY ptb.version DESC, pr.priority LIMIT 1",
                     (company, sku["id"])).fetchone()
-                kg = float(b.get("kg") or 0)
                 # preço da tabela é POR TONELADA; o desconto reduz o valor do item
                 base = (float(preco["price_per_ton"]) * kg / 1000 * (1 - float(d) / 100)
                         if preco else 0)

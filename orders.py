@@ -60,6 +60,31 @@ def _role(conn, party_role_id: str) -> dict:
 
 
 # ------------------------------------------------------------- simulação
+def _gate_frete(freight: dict) -> dict:
+    """O texto do gate não pode chamar estimativa de "rota validada".
+
+    Distância em linha reta é ESTIMATIVA. Dizer que é rota homologada esconde
+    do aprovador que o frete pode estar errado — e ele aprova achando que houve
+    validação de provedor.
+    """
+    if freight["status"] != "OK":
+        return {"state": "BLOCKED",
+                "message": freight.get("reason") or "Frete não calculado.",
+                "code": "FRETE_" + freight["status"]}
+    homolog = freight.get("homologated")
+    km = freight.get("km")
+    valor = freight.get("charged")
+    if homolog:
+        return {"state": "PASSED",
+                "message": f"Frete por rota homologada: {km} km, R$ {valor}.",
+                "code": "FRETE_OK"}
+    return {"state": "PASSED", "warning": True,
+            "code": "FRETE_ESTIMADO",
+            "message": (f"Frete por ESTIMATIVA de distância ({km} km em linha reta, "
+                        f"R$ {valor}), não por rota rodoviária validada. "
+                        "Valide a rota antes de fechar se o valor for decisivo.")}
+
+
 def simulate(conn, principal, payload: dict) -> dict:
     """
     payload:
@@ -94,7 +119,11 @@ def simulate(conn, principal, payload: dict) -> dict:
     modality = payload.get("modality") or "CIF"
     if modality not in ("CIF", "FOB"):
         raise RuleError("MODALIDADE_INVALIDA", "Modalidade deve ser CIF ou FOB.")
-    payment_days = int(payload.get("payment_days") or 0)
+    try:
+        payment_days = int(payload.get("payment_days") or 0)
+    except (TypeError, ValueError):
+        raise RuleError("PRAZO_INVALIDO",
+                        "O prazo de pagamento precisa ser um número de dias (0 = à vista).")
     installments = int(payload.get("installments") or 1)
     channel = payload.get("channel") or _infer_channel(role)
     ctx_base = {"channel": channel, "state": role.get("state") or (delivery or {}).get("state"),
@@ -105,7 +134,12 @@ def simulate(conn, principal, payload: dict) -> dict:
     # ---------------- itens
     lines = []
     any_includes_freight = False
-    for raw in payload.get("items") or []:
+    itens_brutos = payload.get("items")
+    if itens_brutos is not None and not isinstance(itens_brutos, list):
+        raise RuleError("ITENS_INVALIDOS", "A lista de itens está malformada.")
+    for raw in (itens_brutos or []):
+        if not isinstance(raw, dict):
+            raise RuleError("ITEM_INVALIDO", "Cada item do pedido precisa ser um objeto com produto e quantidade.")
         sku = _sku(conn, raw.get("sku") or raw.get("sku_id") or "")
         norm = normalize_item(sku, packs=raw.get("packs"), kg=raw.get("kg"))
         qty = Decimal(norm["quantity_kg"])
@@ -249,9 +283,7 @@ def simulate(conn, principal, payload: dict) -> dict:
             if fiscal["status"] == "OK_DEMO" else
             {"state": "BLOCKED", "message": fiscal.get("reason") or "Regra fiscal não homologada.",
              "code": "FISCAL_" + fiscal["status"]}),
-        "FREIGHT": ({"state": "PASSED" if freight["status"] == "OK" else "BLOCKED",
-                     "message": freight.get("reason") or "Frete calculado por rota validada.",
-                     "code": "FRETE_" + freight["status"]}),
+        "FREIGHT": _gate_frete(freight),
         "CREDIT": {"state": "PENDING", "code": "CREDITO_PENDENTE",
                    "message": "Limite e situação de crédito são validados pela Administração/Financeiro."},
         "DIRECTOR": ({"state": "BLOCKED", "code": "ALCADA_BLOQUEADA",
