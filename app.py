@@ -191,7 +191,25 @@ def create_app() -> Flask:
             conn = get_conn()
             conn.execute("SELECT 1").fetchone()
             conn.close()
-            return jsonify({"ok": True, "at": utcnow(), "ambiente": os.environ.get("ITL_AMBIENTE", "DEMO")})
+            import sqlite3 as _s
+            info = {"ok": True, "at": utcnow(),
+                    "ambiente": os.environ.get("ITL_AMBIENTE", "DEMO"),
+                    "sqlite": _s.sqlite_version,
+                    "db": conn.execute("PRAGMA database_list").fetchone()[2] if conn else None}
+            try:
+                conn.execute("SELECT json_extract('{\"a\":1}','$.a')").fetchone()
+                info["json1"] = True
+            except Exception:
+                info["json1"] = False
+            try:
+                info["colunas_invoice"] = "invoice_number" in [
+                    x[1] for x in conn.execute("PRAGMA table_info(sales_orders)").fetchall()]
+                info["faturados_sem_nota"] = conn.execute(
+                    "SELECT COUNT(*) c FROM sales_orders WHERE status='INVOICED' "
+                    "AND (invoice_number IS NULL OR invoice_number='')").fetchone()["c"]
+            except Exception as e:
+                info["erro_schema"] = str(e)
+            return jsonify(info)
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)}), 503
 
