@@ -149,6 +149,7 @@ def list_orders():
     conn = get_conn()
     try:
         sql = ("SELECT so.id, so.number, so.status, so.created_at, so.updated_at, so.current_revision, "
+               "so.invoice_number, so.invoiced_at, "
                "pt.legal_name, pt.trade_name, u.name rc_name, "
                "r.grand_total, r.total_kg, r.needs_director, r.approval_reasons_json, "
                "(SELECT COUNT(*) FROM commission_accruals ca WHERE ca.order_id=so.id "
