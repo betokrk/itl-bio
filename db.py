@@ -1029,8 +1029,35 @@ DADOS_CORRIGIDOS = [
 
 
 def _corrigir_dados(conn) -> None:
+    """Correções idempotentes. SQL simples; o resgate de nota é em Python
+    porque `json_extract` depende da extensão JSON1 estar compilada no SQLite
+    do servidor — em produção ela não estava."""
     for nome, sql in DADOS_CORRIGIDOS:
+        if "json_extract" in sql:
+            continue
         conn.execute(sql)
+    _resgatar_notas(conn)
+
+
+def _resgatar_notas(conn) -> None:
+    """Pedido faturado sem a nota no registro: o número está na trilha de eventos."""
+    import json as _json
+    faltando = conn.execute(
+        "SELECT id FROM sales_orders WHERE status='INVOICED' "
+        "AND (invoice_number IS NULL OR invoice_number='')").fetchall()
+    for row in faltando:
+        ev = conn.execute(
+            "SELECT payload_json FROM order_events WHERE order_id=? AND type='INVOICED' "
+            "ORDER BY at DESC", (row["id"],)).fetchall()
+        for e in ev:
+            try:
+                nota = (_json.loads(e["payload_json"] or "{}") or {}).get("nota")
+            except Exception:
+                nota = None
+            if nota:
+                conn.execute("UPDATE sales_orders SET invoice_number=? WHERE id=?",
+                             (str(nota).strip(), row["id"]))
+                break
 
 
 def _migrar_colunas(conn) -> None:
